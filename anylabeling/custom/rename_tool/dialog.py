@@ -1,15 +1,17 @@
-"""Rename window: set a folder, back it up, rename it in place.
+"""Rename window: set a folder, back it up, clean it, rename it.
 
 The dialog is deliberately thin: rename_core owns every rule, this
-module only drives the core and reports the result. One click runs two
-steps in order. rename_core.write_backup mirrors the whole source
-folder into one zip next to it, then rename_core.apply_renames renames
-the planned pairs inside the source folder itself and rewrites the
-imagePath of every renamed json. The backup is the safety net of the
-second step; it is written and closed before the first file moves. The
-window is opened from the Tool menu by install_rename_tool, which is
-idempotent so a repeated mount call cannot leave a second menu entry
-behind.
+module only drives the core and reports the result. One click runs
+three steps in order. rename_core.write_backup mirrors the whole
+source folder into one zip next to it, rename_core.delete_orphan_jsons
+permanently removes the cleanable json files that carry no same stem
+sibling, and rename_core.apply_renames renames the planned pairs
+inside the source folder itself and rewrites the imagePath of every
+renamed json. The backup is the safety net of both later steps; it is
+written and closed before the first file changes, so every deleted
+json stays recoverable from the archive. The window is opened from the
+Tool menu by install_rename_tool, which is idempotent so a repeated
+mount call cannot leave a second menu entry behind.
 
 The source folder comes from the file dialog or from a drag and drop
 of one folder; the backup name and its folder are derived from that
@@ -18,20 +20,21 @@ name editor nor an output folder to pick: the zip lands next to the
 dataset folder. Picking or dropping a folder parses it right away and
 writes the whole result into a read only text display, one line per
 fact: the summary counters, the number of ignored json files, the
-blockers with the name of every image that misses its json, or the
-mapping of every file that has to be renamed. Nothing else is
-printed: a file that keeps its name is only counted in the closing
-summary, never listed by name.
+orphan json files a run would delete, the blockers with the name of
+every image that misses its json, or the mapping of every file that
+has to be renamed. Nothing else is printed: a file that keeps its
+name is only counted in the closing summary, never listed by name.
 
 A blocked folder disables the main button instead of opening a popup,
 and the reason stays visible in the display and the status bar. A
 folder without a single file to rename disables the button too, so an
-empty backup is never produced. One click then writes the backup and
-streams the renamed files into the same display; the progress counter
-follows the files that really change their name. After the run the
-plan is parsed again without touching the display, so the button state
-matches the folder on disk: the second click on an already renamed
-folder finds nothing to do and is disabled.
+empty backup is never produced and nothing is deleted. One click then
+writes the backup, deletes the cleanable orphan json and streams the
+renamed files into the same display; the progress counter follows the
+files that really change their name. After the run the plan is parsed
+again without touching the display, so the button state matches the
+folder on disk: the second click on an already renamed folder finds
+nothing to do and is disabled.
 
 No thread is used: the scan, the backup and the rename run on the main
 thread with QCoreApplication.processEvents driving the progress bar,
@@ -86,6 +89,14 @@ BLOCKED_B1_FORMAT = "图片缺少同名 json（%d 张）："
 BLOCKED_OTHER_TEXT = "其他问题："
 PENDING_FORMAT = "待改名 %d 个："
 PENDING_NONE_TEXT = "没有需要改名的文件（不备份、不修改源目录）"
+PENDING_DELETE_FORMAT = (
+    "待删除 %d 个无图 json（备份 zip 中留有存档，可恢复）："
+)
+DELETING_STATUS_FORMAT = "正在删除无图 json：%s（%d/%d）"
+DONE_DELETE_FORMAT = (
+    "已删除 %d 个无图 json（备份 zip 中留有存档，可恢复）"
+)
+DELETE_SKIPPED_FORMAT = "跳过 %d 个无图 json：%s"
 EMPTY_PLAN_TEXT = "目录为空：没有可重命名的文件"
 PARSE_FAIL_FORMAT = "无法解析目录：%s"
 RENAME_LINE_FORMAT = "%s -> %s"
@@ -103,7 +114,8 @@ FAIL_TITLE = "重命名失败"
 
 HINT_TEXT = (
     "先备份到数据集同级目录：<源目录名>%s.zip"
-    "（重名自动加 _2、_3…），随后在源目录内直接重命名"
+    "（重名自动加 _2、_3…），随后在源目录内直接重命名，"
+    "并删除没有对应图像文件的 json（备份 zip 可恢复）"
 )
 NAME_HINT_TEXT = HINT_TEXT % rename_core.BACKUP_DEFAULT_SUFFIX
 DROP_ONLY_FOLDERS = "仅支持文件夹，未做任何改动"
@@ -142,7 +154,7 @@ def install_rename_tool(widget):
         icon="convert",
         tip=(
             "按标注主分类批量重命名图片与 json：先打包备份 zip，"
-            "再在源目录内直接改名"
+            "再删除没有对应图像文件的 json，最后在源目录内直接改名"
         ),
     )
     menu.addAction(action)
@@ -159,7 +171,7 @@ def launch_rename_tool(parent=None):
 
 
 class RenameDialog(QtWidgets.QDialog):
-    """One click rename window: backup next to the folder, rename inside.
+    """One click window: backup next to the folder, clean, rename inside.
 
     The text display is the whole report. It is read only and capped
     at DISPLAY_MAX_BLOCKS lines; because Qt clears the widget memory
@@ -516,9 +528,11 @@ class RenameDialog(QtWidgets.QDialog):
         """Return the display lines of a parsed plan.
 
         The order is fixed: the summary counters, the ignored json
-        count, then either the blockers or the pending renames. Only
-        the files that really change their name are listed by name, an
-        ignored json and a mirrored file are just counted.
+        count, then either the blockers or the pending renames plus
+        the orphan json a run would delete. Only the files that really
+        change their name are listed by name, an ignored json and a
+        mirrored file are just counted; the cleanable orphan json are
+        listed too, because the run removes them for good.
         """
 
         stats = plan.stats()
@@ -564,6 +578,25 @@ class RenameDialog(QtWidgets.QDialog):
         lines.append(PENDING_FORMAT % len(pairs))
         for source, target in pairs:
             lines.append(RENAME_LINE_FORMAT % (source, target))
+        lines.extend(self._pending_delete_lines(plan))
+        return lines
+
+    def _pending_delete_lines(self, plan):
+        """Return the lines that announce the orphan json deletion.
+
+        The block only shows up when a run can really happen: the main
+        button refuses a blocked folder and a folder without a single
+        rename, and such a run would not delete anything. The names are
+        listed because the deletion is permanent; the backup zip
+        written by the same run keeps a copy of every one of them.
+        """
+
+        if plan.blocked() or not plan.valid_items():
+            return []
+        if not plan.cleanable:
+            return []
+        lines = [PENDING_DELETE_FORMAT % len(plan.cleanable)]
+        lines.extend(plan.cleanable)
         return lines
 
     def _b1_names(self, plan):
@@ -653,12 +686,16 @@ class RenameDialog(QtWidgets.QDialog):
         return self._run(plan, target)
 
     def _run(self, plan, path: str):
-        """Write the backup of plan into path, then rename in place.
+        """Back the folder up, delete orphan json, then rename in place.
 
-        The display gets one progress line per renamed file and three
-        closing lines; a failure appends its reason instead of a
-        success line, keeps the progress lines that were already
-        printed and names the backup when it was already written.
+        The steps are ordered: write the backup, delete the cleanable
+        orphan json, rename the planned pairs. The backup is written
+        and closed first, so every deleted json is kept in the archive
+        and stays recoverable. The display gets one progress line per
+        renamed file and the closing lines; a failure appends its
+        reason instead of a success line, keeps the progress lines that
+        were already printed and names the backup and the deletion when
+        they already happened.
         """
 
         pairs = self._rename_pairs(plan)
@@ -667,12 +704,24 @@ class RenameDialog(QtWidgets.QDialog):
         self._refresh_actions()
         self.setEnabled(False)
         backup = None
+        deleted = None
         try:
             backup = rename_core.write_backup(
                 plan,
                 path,
                 progress=self._backup_progress,
             )
+            if plan.cleanable:
+                self.progress.setRange(
+                    0, max(len(plan.cleanable), 1)
+                )
+                self.progress.setValue(0)
+                self.status_bar.showMessage(
+                    "正在删除无图 json：%s" % plan.directory
+                )
+                deleted = rename_core.delete_orphan_jsons(
+                    plan, progress=self._delete_progress
+                )
             self.progress.setRange(0, max(self._rename_total, 1))
             self.progress.setValue(0)
             self.status_bar.showMessage("正在重命名：%s" % plan.directory)
@@ -680,7 +729,9 @@ class RenameDialog(QtWidgets.QDialog):
                 plan, progress=self._rename_progress
             )
         except Exception as error:  # noqa: BLE001
-            self._finish_write_log(plan, error, backup=backup)
+            self._finish_write_log(
+                plan, error, backup=backup, deleted=deleted
+            )
             self._refresh_plan()
             self._report_failure(error)
             return None
@@ -692,7 +743,14 @@ class RenameDialog(QtWidgets.QDialog):
         merged = dict(backup)
         merged.update(result)
         merged["backup_path"] = backup["backup_path"]
-        self._finish_write_log(plan, None, result=merged)
+        merged["deleted"] = 0
+        merged["deleted_names"] = []
+        merged["delete_skipped"] = []
+        if deleted is not None:
+            merged["deleted"] = deleted["deleted"]
+            merged["deleted_names"] = deleted["deleted_names"]
+            merged["delete_skipped"] = deleted["skipped"]
+        self._finish_write_log(plan, None, result=merged, deleted=deleted)
         self._refresh_plan()
         self._report_success(merged)
         return merged
@@ -718,6 +776,20 @@ class RenameDialog(QtWidgets.QDialog):
         self.progress.setValue(int(done))
         self.status_bar.showMessage(
             "正在备份：%s（%d/%d）" % (message, done, total)
+        )
+        QtCore.QCoreApplication.processEvents()
+        return None
+
+    def _delete_progress(self, done: int, total: int, message: str):
+        """Drive the bar while the cleanable orphan json files go."""
+
+        if message == "Done":
+            return None
+        self.progress.show()
+        self.progress.setRange(0, max(int(total), 1))
+        self.progress.setValue(int(done))
+        self.status_bar.showMessage(
+            DELETING_STATUS_FORMAT % (message, done, total)
         )
         QtCore.QCoreApplication.processEvents()
         return None
@@ -748,8 +820,17 @@ class RenameDialog(QtWidgets.QDialog):
         QtCore.QCoreApplication.processEvents()
         return line
 
-    def _finish_write_log(self, plan, error=None, result=None, backup=None):
-        """Print the closing lines of the run."""
+    def _finish_write_log(
+        self, plan, error=None, result=None, backup=None, deleted=None
+    ):
+        """Print the closing lines of the run.
+
+        A failed run keeps the progress lines, names the reason and -
+        when they already happened - the backup and the orphan json
+        deletion, because both are the way back. A successful run
+        prints the backup path, the deletion and its skipped files, the
+        rename count and the four bucket summary.
+        """
 
         if error is not None:
             text = FAIL_FORMAT % error
@@ -757,6 +838,7 @@ class RenameDialog(QtWidgets.QDialog):
             match = FAIL_PART_PATTERN.search(str(error))
             if match is not None:
                 self._append_line(FAIL_PART_FORMAT % match.group(1))
+            self._append_delete_lines(plan, deleted)
             if backup is not None:
                 self._append_line(
                     FAIL_BACKUP_FORMAT % backup["backup_path"]
@@ -771,6 +853,7 @@ class RenameDialog(QtWidgets.QDialog):
         mirrored = result.get("mirrored", len(plan.mirrored))
         ignored = result.get("ignored", len(plan.ignored))
         self._append_line(DONE_BACKUP_FORMAT % backup_path)
+        self._append_delete_lines(plan, deleted)
         self._append_line(DONE_RENAME_FORMAT % renamed)
         summary = DONE_SUMMARY_FORMAT % (
             files,
@@ -782,6 +865,31 @@ class RenameDialog(QtWidgets.QDialog):
         self._append_line(summary)
         self.status_bar.showMessage(DONE_BACKUP_FORMAT % backup_path)
         return list(self._lines)
+
+    def _append_delete_lines(self, plan, deleted):
+        """Print the orphan json deletion of a run, when there was one.
+
+        Nothing is printed for a folder without a single cleanable
+        json: the run then never touched an ignored file. Skipped
+        candidates are named together with their reason, because they
+        are the files the user might still want to remove by hand.
+        """
+
+        if deleted is None or not plan.cleanable:
+            return []
+        lines = [DONE_DELETE_FORMAT % deleted["deleted"]]
+        skipped = deleted.get("skipped") or []
+        if skipped:
+            parts = [
+                "%s（%s）" % (name, reason)
+                for name, reason in skipped
+            ]
+            lines.append(
+                DELETE_SKIPPED_FORMAT % (len(parts), "、".join(parts))
+            )
+        for line in lines:
+            self._append_line(line)
+        return lines
 
     # ------------------------------------------------------------ 报告
 
@@ -799,6 +907,11 @@ class RenameDialog(QtWidgets.QDialog):
             DONE_BACKUP_FORMAT % result["backup_path"],
             DONE_RENAME_FORMAT % result["renamed"],
         )
+        if result.get("deleted"):
+            text = "%s\n%s" % (
+                text,
+                DONE_DELETE_FORMAT % result["deleted"],
+            )
         self.status_bar.showMessage(text.replace("\n", "；"))
         QtWidgets.QMessageBox.information(self, WINDOW_TITLE, text)
         return text

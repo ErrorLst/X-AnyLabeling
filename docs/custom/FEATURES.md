@@ -26,7 +26,7 @@
 | ensure_label_file | 打开无标注图片时自动建同名空 json | `anylabeling/custom/ensure_label_file/` | `tests/custom/ensure_label_file/` | 1 个（1 行 import + 1 行调用） | 1 |
 | model_validation | 模型验证子窗口（数据集上跑推理出报告；改标注在主窗口） | `anylabeling/custom/model_validation/` | `tests/custom/model_validation/` | 5 个（import、菜单 action 定义与挂载、方法定义、方法内调用） | 1 |
 | smudge_tool | 涂抹修复：取别处纹理覆盖缺陷并撤销 | `anylabeling/custom/smudge_tool/` | `tests/custom/smudge_tool/` | 1 个（1 行 import + 1 行调用） | 5 |
-| rename_tool | 按主分类批量重命名（先打包备份 zip，再在源目录内直接改名，json imagePath 同步） | `anylabeling/custom/rename_tool/` | `tests/custom/rename_tool/` | 1 个（1 行 import + 1 行调用） | 1 |
+| rename_tool | 按主分类批量重命名（先打包备份 zip，再永久删除无图 json，最后在源目录内直接改名，json imagePath 同步；删除可从备份 zip 恢复） | `anylabeling/custom/rename_tool/` | `tests/custom/rename_tool/` | 1 个（1 行 import + 1 行调用） | 1 |
 | label_filter | 按标签分类过滤文件列表（Tool 菜单运行时追加，实例级包装 import_image_folder） | `anylabeling/custom/label_filter/` | `tests/custom/label_filter/` | 1 个（1 行 import + 1 行调用） | 2 |
 | crash_log | 崩溃与运行日志落盘 `~/.xanylabeling/logs/xany-*.log`（faulthandler + 异常钩子 + Qt 钩子；异常退出检测） | `anylabeling/custom/crash_log/` | `tests/custom/crash_log/` | 1 个（1 行 import + 1 行调用） | 0 |
 | reset_view_on_switch | 换到另一张图片时画布缩放/滚动复位成首图初始态（有意压过 keep_prev_scale；同文件重载不复位） | `anylabeling/custom/reset_view_on_switch/` | 同目录 `tests/custom/reset_view_on_switch/` | 1 个（1 行 import + 1 行调用） | 1 |
@@ -1176,26 +1176,30 @@ uint8·uint16 × 1·3·4 通道 / `edge_ramp=0` 即旧基准）+
 ### 职责
 
 Tool 菜单里的「重命名」：按标注主分类把一份扁平数据集里的图片与同名 json 批量
-改名。执行分两步、顺序固定：**先把整个源目录打包成一份备份 zip，再直接在源目录
-里改名**。备份写到数据集同级目录（`<源目录名>_backup.zip`，重名自动
-`_2`、`_3`…），内容是改名前的完整快照（每个顶层文件用当前
-名字、当前字节，含被忽略的 json）；备份写盘并关闭后才开始动源目录，因此任何一步
-失败都有还原依据。源目录里只改需要改名的图片与 json，json 的 `imagePath`
-同步改到新图片名；已经符合规范的文件、无同名图片的 json、`classes.txt`
-等其它文件原样不动。源目录可以从文件对话框选择，也可以直接拖进窗口；界面上没有
-备份名输入框、没有输出目录选择控件，也没有预览步骤，点一次「备份并重命名」就串起
-扫描、阻塞检查、备份与原地改名。结果是**只读文本显示器**：选择或拖入目录即解析、
-逐行打印汇总 / 忽略数 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不弹窗）；没有
-待改名项时按钮同样禁用，不产生空备份。写阶段实时打印被改名的文件，结束时给备份
-路径、改名数量与四桶汇总；跑完会**静默重扫**源目录刷新计划，所以第二次点击会因
-「没有需要改名的文件」被禁用。
+改名，并顺手清掉没有对应图像文件的孤立 json。执行分三步、顺序固定：**先备份、
+再永久删除无图 json、最后直接在源目录里改名**。备份写到数据集同级目录
+（`<源目录名>_backup.zip`，重名自动 `_2`、`_3`…），内容是执行前的完整快照
+（每个顶层文件用当前名字、当前字节，含无图 json）；备份写盘并关闭后才开始删改，
+因此删掉的 json 与改过的文件都有还原依据。无图 json 只删「同 stem 没有任何其它
+非 json 顶层项」的那部分（保守判定：`.tif`/`.gif`/`.heic` 等 rename 不认识
+的图片、`.txt` 边车、同名子目录都算保护），删除是**永久删除**（`os.remove`，
+不进回收站），恢复方式是从本次备份 zip 按原名取回。源目录里只改需要改名的图片与
+json，json 的 `imagePath` 同步改到新图片名；已经符合规范的文件、受保护的无图
+json、`classes.txt` 等其它文件原样不动。源目录可以从文件对话框选择，也可以直接
+拖进窗口；界面上没有备份名输入框、没有输出目录选择控件，也没有预览步骤，点一次
+「备份并重命名」就串起扫描、阻塞检查、备份、删除无图 json 与原地改名。结果是
+**只读文本显示器**：选择或拖入目录即解析、逐行打印汇总 / 忽略数 / 待删除的无图
+json 名单 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不弹窗）；没有待改名项时
+按钮同样禁用，不产生空备份、也不会删除任何 json。写阶段实时打印被改名的文件，
+结束时给备份路径、删除数量与跳过明细、改名数量与四桶汇总；跑完会**静默重扫**
+源目录刷新计划，所以第二次点击会因「没有需要改名的文件」被禁用。
 
 ### 代码与体量
 
-`anylabeling/custom/rename_tool/`（4 个文件 1637 行：`rename_core.py`
-规则、备份与原地改名 861 行、`dialog.py` Qt 层 709 行、`launcher.py`
-惰性启动、`__init__.py` 导出）；测试 `tests/custom/rename_tool/`
-（9 个文件 2746 行、284 个用例）。
+`anylabeling/custom/rename_tool/`（4 个文件 2182 行：`rename_core.py`
+规则、备份、清理与原地改名 1136 行、`dialog.py` Qt 层 956 行、`launcher.py`
+惰性启动 33 行、`__init__.py` 导出 57 行）；测试 `tests/custom/rename_tool/`
+（10 个文件 3798 行、314 个用例）。
 
 ### 入口符号
 
@@ -1203,6 +1207,7 @@ Tool 菜单里的「重命名」：按标注主分类把一份扁平数据集里
 `anylabeling.custom.rename_tool.launch_rename_tool`（惰性启动、复用实例）、
 `anylabeling.custom.rename_tool.rename_core.plan_directory`（只读扫描出计划）、
 `rename_core.write_backup`（原样备份 zip）、
+`rename_core.delete_orphan_jsons`（按保守候选永久删除无图 json，逐项复核）、
 `rename_core.apply_renames`（目录内直接改名）。
 
 ### 挂载点（锚点原文，行号见 contract.json）与软挂载
@@ -1242,11 +1247,15 @@ Tool 菜单里的「重命名」：按标注主分类把一份扁平数据集里
 - **R7 阻塞条件**（任一存在即不执行：不写备份、不改名、不碰 `.part`；
   blockers 每项一句中文，带文件名）：B1 图片没有同名 json；B3 json 无法解析或顶层
   不是对象；B4 目录内有子目录（只处理顶层文件）；B5 同一 stem 有多张图片或多份 json。
-- **R7b 忽略语义**：顶层 `.json`（大小写不敏感）且同 stem 没有图片 →
+- **R7b 忽略与清理语义**：顶层 `.json`（大小写不敏感）且同 stem 没有图片 →
   **忽略**：不进 `items` / `mirrored` / `entries()` /
   `total_files()`，不参与改名，不阻塞；只进 `plan.ignored`
-  （自然排序），界面只报数量、不列名字。它**仍会进入备份 zip**（备份是整目录快照），
-  但源目录里名字与内容都不动。`RenamePlan.stats()` 给出
+  （自然排序）。它**仍会进入备份 zip**（备份是整目录快照），并在真正的运行里被
+  **永久删除**。`plan.cleanable` 是 `ignored` 的保守子集：该 json 的 stem
+  （转小写）在顶层没有任何**非 json** 项（任意扩展名的文件、同名目录都算保护）才
+  可删，因此与 `.tif`/`.gif`/`.heic` 等 rename 不识别的图片配对的 json 永不
+  误删；`plan.ignored` 可能大于 `plan.cleanable`。显示器对可删项列名字（因为
+  是永久删除），备份 zip 里留有原名原字节。`RenamePlan.stats()` 给出
   `{total, images, json, ignored, other}`，满足
   images+json+ignored+other==total 与 total-ignored==total_files()；四个桶按**目录
   清单**归类（图片 / 有图的 json / 无图的 json=ignored / 其余），因此同 stem 出现
@@ -1286,7 +1295,8 @@ Tool 菜单里的「重命名」：按标注主分类把一份扁平数据集里
   文件夹项与多余文件夹在状态栏提示「已忽略: 名字（仅支持文件夹 / 仅取第一个文件
   夹）」，没有文件夹时提示「仅支持文件夹」；拖拽只设定目录、绝不自动执行。界面 =
   源目录一行 + 只读提示行（「先备份到数据集同级目录：`<源目录名>_backup.zip`
-  （重名自动加 `_2`、`_3`…），随后在源目录内直接重命名」）+
+  （重名自动加 `_2`、`_3`…），随后在源目录内直接重命名，并删除没有对应图像
+  文件的 json（备份 zip 可恢复）」）+
   按钮行 + **只读显示器** `QPlainTextEdit`（objectName
   `rename_log`、等宽、NoWrap、上限 `DISPLAY_MAX_BLOCKS = 5000`）+
   进度条 + 状态栏一行；**没有表格 / 统计标签 / 阻塞标签 /
@@ -1306,22 +1316,28 @@ Tool 菜单里的「重命名」：按标注主分类把一份扁平数据集里
   N 处阻塞，不能重命名，未写入任何文件（含 .part）：」+ B1 明细「图片缺少同名
   json（N 张）：」与每行一个文件名 + 「其他问题：」与每行一条；④无阻塞时「待改名
   N 个：」与每行一个 `a.jpg -> person_1.jpg`（N==0 打印「没有需要改名的
-  文件（不备份、不修改源目录）」；目录为空打印「目录为空：没有可重命名的文件」）；
-  ⑤解析失败打印「无法解析目录：<RenameError 文案>」（按钮禁用）。**阻塞不弹窗**：
-  靠显示器首行 + 状态栏 + 禁用按钮提示。点击后：校验源目录（缺失则告警）；派生备份
+  文件（不备份、不修改源目录）」；目录为空打印「目录为空：没有可重命名的文件」），
+  然后仅当 `valid_items()` 非空且 `cleanable` 非空时追加「待删除 N 个无图
+  json（备份 zip 中留有存档，可恢复）：」+ 每行一个文件名（阻塞目录 / 无可改名
+  项不打印，因为不会执行也不会删除）；⑤解析失败打印「无法解析目录：<RenameError
+  文案>」（按钮禁用）。**阻塞不弹窗**：靠显示器首行 + 状态栏 + 禁用按钮提示。点击后：校验源目录（缺失则告警）；派生备份
   目录 `os.path.dirname(os.path.normpath(os.path.abspath(源)))`，派生不出
   上级（根目录 / 上级规范化后等于源目录）则告警「源目录没有上级目录，无法备份」并
   中止；再校验 `self._plan` 存在且未阻塞（防御性），没有
   `valid_items()` 则告警「没有需要改名的文件，未做任何操作。」并中止；
-  然后按 R9 备份、按 R12 改名。写阶段只打印**真正被改名**的文件
-  「a.jpg -> person_1.jpg    12/45」（i/N = 第 i 个改名文件 / 待改名文件总数，未改
-  名者不打印，进度条也**只随改名的文件前进**、不因未改名条目回跳）；结束打印
-  「已备份：<zip 绝对路径>」「已重命名：N 个文件（源目录内直接改名）」与「共 N 个
-  文件：改名 X、保持原名 Y、原样镜像 Z、忽略 K」，四个桶互斥且加起来就是顶层文件
-  总数；状态栏同步备份路径；成功弹窗给备份路径 + 改名数量。失败**不追加成功行**，
-  追加「重命名失败：<原因>」与（有则）「半成品已保留：<path>.part」；若备份已经写
-  成，再追加「已备份：<zip>（可从该 zip 恢复源目录）」；状态栏同步，**备份 / 改名
-  失败弹窗保留**（裁决 1 只针对阻塞）。跑完（成功或失败）静默重扫源目录刷新
+  然后按 R9 备份、按 R13 删除无图 json、按 R12 改名。写阶段只打印**真正被改名**
+  的文件「a.jpg -> person_1.jpg    12/45」（i/N = 第 i 个改名文件 / 待改名文件
+  总数，未改名者不打印，进度条也**只随改名的文件前进**、不因未改名条目回跳）；
+  删除阶段只更新进度条与状态栏（不逐条打印）。结束打印「已备份：<zip 绝对路径>」、
+  （有可删项时）「已删除 N 个无图 json（备份 zip 中留有存档，可恢复）」与（有跳过
+  时）「跳过 D 个无图 json：名字（原因）…」、「已重命名：N 个文件（源目录内直接
+  改名）」与「共 N 个文件：改名 X、保持原名 Y、原样镜像 Z、忽略 K」，四个桶互斥且
+  加起来就是顶层文件总数（忽略桶按执行前的计划口径，删除行单独报告动作）；状态栏
+  同步备份路径；成功弹窗给备份路径 + 改名数量（有删除时再加删除数量）。失败**不
+  追加成功行**，追加「重命名失败：<原因>」与（有则）「半成品已保留：<path>.part」；
+  若删除已经发生，追加「已删除 N 个无图 json（可从备份 zip 恢复）」；若备份已经写
+  成，再追加「已备份：<zip>（可从该 zip 恢复源目录）」；状态栏同步，**备份 / 删除 /
+  改名失败弹窗保留**（裁决 1 只针对阻塞）。跑完（成功或失败）静默重扫源目录刷新
   `self._plan`（显示器不动），所以按钮状态与磁盘一致。
 - **R12 目录内直接改名**：`apply_renames(plan, progress=None)` 只处理
   `valid_items()`：图片与 json 都改成目标名，json 的 `imagePath`
@@ -1337,7 +1353,22 @@ Tool 菜单里的「重命名」：按标注主分类把一份扁平数据集里
   `progress(total, total, "Done", "")`；没有待改名项时不回调。返回 dict
   含 `renamed`（改名的文件数）/ `renamed_items` /
   `kept`（保持原名的图片+json 数，不含 mirrored）/ `mirrored` /
-  `ignored` / `moves`。
+  `ignored` / `moves`。注意：`apply_renames` 本身仍不碰 ignored json；
+  无图 json 的删除由 dialog 在它之前调用 R13，`ignored` 计数仍是执行前计划的
+  `len(plan.ignored)`。
+- **R13 无图 json 自动清理**：真正的运行（主按钮可点）顺序固定为备份 → 删除无图
+  json → 改名。`delete_orphan_jsons(plan)` 只处理 `plan.cleanable`，在最新
+  目录清单上逐项复核：名字必须是合法顶层名、文件仍存在、是普通文件、非符号链接、
+  仍无同 stem 其它非 json 顶层项；不合格按原因（非法文件名 / 文件已不存在 / 不是
+  普通文件 / 符号链接 / 已有同 stem 的其他文件）进 `skipped` 并继续其它文件；
+  `os.remove` 失败的单个文件同样进 `skipped`（删除失败：…），绝不影响改名。
+  `plan.blocked()`、目录读不了抛 `RenameError`；没有可删项返回
+  `{deleted:0, deleted_names:[], skipped:[]}`。`progress(done,total,name)`
+  每个候选一次 + 终止 `progress(total,total,"Done")`。删除是**永久删除**，不进
+  dsh-trash；恢复途径是本次运行先写好的备份 zip（名字、字节都在）。阻塞目录与没有
+  待改名项的目录不执行运行，因此也不删除。删除先于改名执行：若某无图 json 恰好
+  占用了改名的目标名，删除后改名不再撞名；改名目标与**受保护**的无图 json 同名时
+  仍按 R12 拒绝覆盖。
 - **例子**（`tests/custom/rename_tool/test_rt_plan.py` 逐条断言，与旧版
   一致）：
   - E1 `a.jpg`+`a.json`(person) → `person_1.jpg` / `person_1.json`（rename）
@@ -1355,35 +1386,47 @@ Tool 菜单里的「重命名」：按标注主分类把一份扁平数据集里
 ### 测试
 
 `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -p no:cacheprovider tests/custom/rename_tool -v`
-（用仓库根下的 .venv/bin/python 跑；需 PyQt6；本工作区收集 284 个用例：282 通过，
+（用仓库根下的 .venv/bin/python 跑；需 PyQt6；本工作区收集 314 个用例：312 通过，
 2 条在大小写不敏感文件系统（Windows）上环境性失败——`test_rt_blockers.py::`
 `TestB5StemCollision::test_two_json` 与 `test_rt_plan.py::TestPlanStats::`
 `test_case_variant_json_without_image_stays_classified`，改动前基线同样失败）。
+无图 json 清理的用例在 `test_rt_cleanup.py`（计划候选、逐项复核、跳过原因、
+删除先于改名、备份可恢复、对话框结果行）。
 
 ### 已知坑
 
-- 备份是**改名前的快照**：要还原就把 zip 解压覆盖回源目录；源目录跑完就是新名字。
-  第二次跑应该全是「符合规范」，按钮禁用、不会产生第二个备份。
-- 空目录、或没有任何待改名项的目录不写任何文件：按钮禁用（旧版会导出 0 条目 /
-  全镜像 zip，现已取消，避免无意义的空备份）。
+- 备份是**执行前的快照**：要还原就把 zip 解压覆盖回源目录；源目录跑完就是新名字，
+  被删的无图 json 也在这个 zip 里（按原名取回）。第二次跑应该全是「符合规范」，
+  按钮禁用、不会产生第二个备份。
+- 空目录、或没有任何待改名项的目录不写任何文件、也不删任何无图 json：按钮禁用
+  （旧版会导出 0 条目 / 全镜像 zip，现已取消，避免无意义的空备份）。
 - 缺 json、坏 json、子目录、同 stem 多文件都会**整体阻塞**，一项都不改；显示器给出
   原因（全部列出，界面上限 5000 行），主按钮禁用、状态栏同步提示，数据集同级目录里
-  不会出现任何文件，包括 `.part`。**只有 json 没有图片不再阻塞**：忽略它，
-  只报数量，它留在源目录里原样不动、但会进备份 zip。
+  不会出现任何文件，包括 `.part`。**只有 json 没有图片不再阻塞**：rename 规则
+  忽略它，只报数量；真正运行时它会在备份写成之后被永久删除（备份 zip 可恢复），
+  与 `.tif`/`.gif`/`.heic` 等 rename 不识别的图片配对的 json 受保护、不删。
 - `_aug` 名字是普通名字：不再跟随父项、也不再保留「孤儿保持原名」的口子；
   单独一个 `a_aug1`(person) 照样改名成 `person_1`。
-- 失败出口（扫描 / 备份 / 改名三条分支）都在显示器里追加失败原因、不追加成功行，
-  已经打印的写进度行保留；备份失败同时回退按钮（`_refresh_actions()`）并
-  弹窗，状态栏同步。改名失败的**回滚是尽力而为**：正常 IO 失败会逆序移回并写回
-  json 原始字节（错误信息带「已回滚」）；进程被强杀或回滚自身也失败时，目录里可能
-  残留 `.xal-rename-<n><ext>` 暂存文件或半完成改名（错误信息带「回滚不
-  完整：…」），用备份 zip 还原即可。工具绝不删除任何文件，暂存文件要用户确认后自行
-  处理。
+- 失败出口（扫描 / 备份 / 删除 / 改名四条分支）都在显示器里追加失败原因、不追加
+  成功行，已经打印的写进度行保留；备份失败同时回退按钮（`_refresh_actions()`）并
+  弹窗，状态栏同步。删除先于改名：若删除已经发生、改名才失败，失败信息会追加
+  「已删除 N 个无图 json（可从备份 zip 恢复）」。改名失败的**回滚是尽力而为**：
+  正常 IO 失败会逆序移回并写回 json 原始字节（错误信息带「已回滚」）；进程被强杀
+  或回滚自身也失败时，目录里可能残留 `.xal-rename-<n><ext>` 暂存文件或半完成改名
+  （错误信息带「回滚不完整：…」），用备份 zip 还原即可。备份/改名本身不删文件；
+  无图 json 清理是唯一会删的动作，且只删备份里已有存档的项；暂存文件要用户确认后
+  自行处理。
 - 显示器开了 `setMaximumBlockCount(5000)`：Qt 到上限会丢行，
   `toPlainText()` 可能返回空串，读回一律用自有的 `plain_text()` /
   `log_lines()`（那一份不受上限影响）。
-- 失败留下的 `.part` 要自行处理：工具绝不删除任何文件，下一次执行会被
+- 失败留下的 `.part` 要自行处理：工具不会自动清理它，下一次执行会被
   「临时文件已存在」挡下来，需要人工确认后处理。
+- 清理候选是 `ignored` 的保守子集（`plan.cleanable`）：同 stem 只要有任意
+  非 json 顶层项（`.tif`/`.gif`/`.heic` 图片、`.txt` 边车、同名目录）就保护，
+  因此显示器「忽略 k」可能大于「待删除 N」；显示器只列真正会删的名单。
+- 无图 json 的删除**不可撤销**（不进 dsh-trash）：恢复只能从本次运行的备份 zip
+  按原名解压回源目录。删除先于改名，所以无图 json 若占用了改名目标名，删除后改名
+  反而能成功；改名目标与受保护的无图 json 同名时仍会撞名失败（与旧版一致）。
 - 图片条目 `ZIP_STORED`、其余条目 `ZIP_DEFLATED`：图片本来就
   不压缩，再套一层 deflate 只会变慢；json 文本压得动。
 - R8 第 3 条（改名目标不得等于保持原名的文件）分两种来源：

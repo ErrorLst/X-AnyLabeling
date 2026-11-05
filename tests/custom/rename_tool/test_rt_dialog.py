@@ -850,18 +850,24 @@ class TestBlockedFolder:
         assert dialog.execute() is None
         assert "发现 2 处阻塞" in dialog.status_bar.currentMessage()
 
-    def test_ignored_json_does_not_block(self, rt_parent, monkeypatch):
+    def test_ignored_json_is_deleted_after_the_backup(
+        self, rt_parent, monkeypatch
+    ):
         _parent, data = rt_parent
         make_pair(data, "a", "person")
         write_json(data, "c.json", shapes=[])
-        before = snapshot(data)["c.json"]
+        payload = _read(os.path.join(data, "c.json"))
         _capture(monkeypatch, "information")
         dialog = _dialog(data)
         assert dialog.execute_button.isEnabled() is True
+        assert "待删除 1 个无图 json" in dialog.plain_text()
         result = dialog.execute()
         assert result is not None
-        assert "c.json" in read_zip(result["backup_path"])
-        assert snapshot(data)["c.json"] == before
+        assert result["deleted"] == 1
+        entries = read_zip(result["backup_path"])
+        assert sorted(entries) == ["a.jpg", "a.json", "c.json"]
+        assert entries["c.json"] == payload
+        assert "c.json" not in os.listdir(data)
 
 
 class TestB1B2Example:
@@ -937,6 +943,7 @@ class TestB1B2Example:
         assert "b.json -> person_2.json" in lines
         result = dialog.execute()
         assert result is not None
+        assert result["deleted"] == 1
         entries = read_zip(result["backup_path"])
         assert "c.json" in entries
         assert zip_doc(result["backup_path"], "b.json")["imagePath"] == (
@@ -946,7 +953,6 @@ class TestB1B2Example:
             "person_2.png"
         )
         assert sorted(os.listdir(data)) == [
-            "c.json",
             "classes.txt",
             "person_1.jpg",
             "person_1.json",

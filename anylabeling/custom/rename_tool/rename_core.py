@@ -2,14 +2,18 @@
 
 The tool works on the top level of one folder. It pairs every image with
 the json of the same stem, derives the dominant label of that json and
-computes the name each pair should carry. Execution is two steps:
+computes the name each pair should carry. Execution is three steps:
 
 1. write_backup: every top level file of the folder is written into one
    zip under its current name. Images are stored, everything else is
    deflated; the archive is built as <backup>.part and moved over the
    final name with os.replace once it is closed, so a failure never
    leaves a half written archive under the final name.
-2. apply_renames: the image/json pairs whose target name differs are
+2. delete_orphan_jsons: the ignored json files whose stem carries no
+   other top level item are removed permanently. The caller runs it
+   after write_backup, so the archive keeps every deleted file under
+   its current name; the function itself never writes anything.
+3. apply_renames: the image/json pairs whose target name differs are
    renamed inside the folder itself. A renamed json is rewritten as well
    so its imagePath names the new image file. Every source file is first
    moved to a private staging name, then to its target, which keeps a
@@ -28,8 +32,13 @@ Naming rules:
 * a json without the image of the same stem is ignored: it is not part
   of the plan at all - not an item, not a renamed file, not counted by
   total_files() - and it never blocks. It is only reported as a number
-  by RenamePlan.stats() and RenamePlan.ignored. The backup still keeps
-  it, because the backup mirrors the folder as it is.
+  by RenamePlan.stats() and RenamePlan.ignored; the subset that may be
+  deleted is RenamePlan.cleanable, a json whose stem (folded to lower
+  case) carries no other top level non-json item, whatever extension
+  that item has, a directory included. A json paired with an image the
+  rename tool does not recognize (.tif, .gif, .heic ...) is therefore
+  never a delete candidate. The backup still keeps every ignored json,
+  because the backup mirrors the folder as it is.
 
 Blocking conditions - any of them disables execution, no backup is
 written and no file is renamed:
@@ -74,6 +83,7 @@ __all__ = [
     "RenameItem",
     "RenamePlan",
     "apply_renames",
+    "delete_orphan_jsons",
     "dominant_label",
     "json_with_image_path",
     "natural_key",
@@ -167,6 +177,11 @@ class RenamePlan:
     image: such a file is not an item and not a mirrored entry either,
     it is simply left out of the plan and never blocks. Only stats()
     and the dialog report it as a number.
+    cleanable is the subset of ignored a caller may delete: a json
+    whose stem (folded to lower case) carries no other top level item
+    that is not a json, whatever its extension, a directory included.
+    A json paired with an image the rename tool does not recognize
+    (.tif, .gif, .heic ...) is therefore protected.
     blockers lists the Chinese reasons that forbid execution;
     plan_directory fills it for a malformed folder, resolve_targets and
     check_entry_names may append more.
@@ -176,6 +191,7 @@ class RenamePlan:
     items: List[RenameItem] = field(default_factory=list)
     mirrored: List[str] = field(default_factory=list)
     ignored: List[str] = field(default_factory=list)
+    cleanable: List[str] = field(default_factory=list)
     blockers: List[str] = field(default_factory=list)
 
     def blocked(self) -> bool:
@@ -442,6 +458,36 @@ def _distinct_conflicts(
     return result
 
 
+def _cleanable_jsons(
+    names: List[str], ignored: List[str]
+) -> List[str]:
+    """Return the ignored json files that carry no same stem sibling.
+
+    A json is only offered to delete_orphan_jsons when its stem (folded
+    to lower case) has no other top level item except json files: any
+    file of another extension, a known image format or not, and any
+    directory of the same stem protects it. That keeps the json of a
+    .tif or a .gif image - formats the rename tool itself does not
+    pair - out of the delete candidates.
+    """
+
+    groups: Dict[str, List[str]] = {}
+    for name in names:
+        stem = osp.splitext(name)[0].lower()
+        groups.setdefault(stem, []).append(name)
+    result: List[str] = []
+    for name in ignored:
+        stem = osp.splitext(name)[0].lower()
+        protected = any(
+            other != name
+            and osp.splitext(other)[1].lower() != ".json"
+            for other in groups.get(stem, [])
+        )
+        if not protected:
+            result.append(name)
+    return result
+
+
 def plan_directory(
     directory: str,
     progress: Optional[Callable[[int, int, str], None]] = None,
@@ -553,6 +599,7 @@ def plan_directory(
         orphan_json.append(labels[stem])
 
     plan.ignored = sorted(orphan_json, key=natural_key)
+    plan.cleanable = _cleanable_jsons(names, plan.ignored)
     ignored_set = set(plan.ignored)
     mirrored_kept: List[str] = []
     for name in names:
@@ -1003,4 +1050,87 @@ def apply_renames(
         "mirrored": len(plan.mirrored),
         "ignored": len(plan.ignored),
         "moves": entries,
+    }
+
+
+def delete_orphan_jsons(
+    plan: RenamePlan,
+    progress: Optional[Callable[[int, int, str], None]] = None,
+) -> Dict[str, object]:
+    """Permanently delete the cleanable orphan json files of plan.
+
+    The caller is expected to have written the backup of plan first:
+    that archive keeps every ignored json under its current name, so
+    the files removed here stay recoverable. Only the names in
+    plan.cleanable are considered. Every name is checked again
+    against a fresh listing of the folder: a missing file, a
+    directory, a symlink, a name that is not a plain top level file
+    name, or a json that gained a same stem sibling in the meantime
+    is skipped with a Chinese reason instead of raising. One OSError
+    while removing a file - a locked file for instance - is skipped
+    too, so it never stops the other files.
+
+    progress(done, total, name) is called once per candidate, then
+    progress(total, total, "Done") when the loop finished.
+    """
+
+    if plan.blocked():
+        raise RenameError(
+            "计划存在阻塞项，拒绝删除：%s" % "；".join(plan.blockers)
+        )
+    directory = plan.directory
+    if not directory or not osp.isdir(directory):
+        raise RenameError("无法读取目录：%s" % directory)
+    candidates = list(plan.cleanable)
+    deleted: List[str] = []
+    skipped: List[Tuple[str, str]] = []
+    if not candidates:
+        return {"deleted": 0, "deleted_names": [], "skipped": []}
+    names = _read_dir(directory)
+    listing = set(names)
+    groups: Dict[str, List[str]] = {}
+    for name in names:
+        stem = osp.splitext(name)[0].lower()
+        groups.setdefault(stem, []).append(name)
+    total = len(candidates)
+    for done, name in enumerate(candidates, start=1):
+        reason = ""
+        if not entry_name_ok(name):
+            reason = "非法文件名"
+        elif name not in listing:
+            reason = "文件已不存在"
+        else:
+            full = osp.join(directory, name)
+            if _is_dir(full):
+                reason = "不是普通文件"
+            elif osp.islink(full):
+                reason = "符号链接"
+            elif not osp.isfile(full):
+                reason = "不是普通文件"
+            else:
+                stem = osp.splitext(name)[0].lower()
+                protected = any(
+                    other != name
+                    and osp.splitext(other)[1].lower() != ".json"
+                    for other in groups.get(stem, [])
+                )
+                if protected:
+                    reason = "已有同 stem 的其他文件"
+        if reason:
+            skipped.append((name, reason))
+        else:
+            try:
+                os.remove(osp.join(directory, name))
+            except OSError as error:
+                skipped.append((name, "删除失败：%s" % error))
+            else:
+                deleted.append(name)
+        if progress is not None:
+            progress(done, total, name)
+    if progress is not None:
+        progress(total, total, "Done")
+    return {
+        "deleted": len(deleted),
+        "deleted_names": deleted,
+        "skipped": skipped,
     }
