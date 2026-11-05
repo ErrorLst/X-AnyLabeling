@@ -256,7 +256,7 @@ class TestMount:
         wrapper = widget.canvas.paintEvent
         second = installer.install_filter_tool(widget)
         assert first is second
-        assert len(widget.menus.tool.actions()) == 2
+        assert len(widget.menus.tool.actions()) == 1
         assert widget.canvas.paintEvent == wrapper
 
     def test_install_without_menu_returns_none(self):

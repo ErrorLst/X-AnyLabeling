@@ -104,6 +104,9 @@ class FakeWidget(QtWidgets.QWidget):
         self.filename = filename
         tool = QtWidgets.QMenu(self) if with_menu else None
         self.menus = SimpleNamespace(tool=tool)
+        # Upstream LabelingWidget.actions is a Struct: it shadows the
+        # QWidget.actions() method, so the fake mirrors that collision.
+        self.actions = SimpleNamespace()
         self._status_bar = RecordingStatusBar(self)
 
     def statusBar(self):

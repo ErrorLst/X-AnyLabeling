@@ -51,7 +51,9 @@ class TestLayout:
     def test_view_toggle_is_documented(self):
         widget, dialog = _dialog()
         assert "显示原图" in dialog.confirm_button.toolTip()
+        assert "按 H 切换" in dialog.confirm_button.toolTip()
         assert VIEW_HINT in HINT_TEXT
+        assert "按 H" in HINT_TEXT
 
     def test_canvas_pixmap_falls_back_to_widget_image(self):
         image = make_image(make_rgb())
@@ -256,7 +258,7 @@ class TestConfirm:
         messages = widget._status_bar.messages
         assert messages
         assert "滤镜已应用" in messages[-1]
-        assert "显示原图" in messages[-1]
+        assert "按 H 切换原图/滤镜" in messages[-1]
 
     def test_cancel_does_not_change_the_controller(self):
         widget, dialog = _dialog()
@@ -329,4 +331,6 @@ def test_install_adds_one_tool_action():
     assert action is not None
     assert action.text() == "滤镜工具"
     assert action.toolTip() == installer.ACTION_TIP
-    assert len(widget.menus.tool.actions()) == 2
+    assert len(widget.menus.tool.actions()) == 1
+    assert widget._filter_tool_view_action not in widget.menus.tool.actions()
+    assert widget._filter_tool_view_action.shortcut().toString() == "H"

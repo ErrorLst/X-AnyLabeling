@@ -32,8 +32,9 @@
 | reset_view_on_switch | 换到另一张图片时画布缩放/滚动复位成首图初始态（有意压过 keep_prev_scale；同文件重载不复位） | `anylabeling/custom/reset_view_on_switch/` | 同目录 `tests/custom/reset_view_on_switch/` | 1 个（1 行 import + 1 行调用） | 1 |
 | crop_tool | 拖入目录（含子目录）后用固定 W×H 裁切框逐张裁图（第二行可指定保存尺寸做上下采样）：左侧目录树 + 文件、右键裁切后停留在当前图（换图靠 A/D）、文件名即记录、裁切全部直接落在输出目录根（不建子目录）、窗口可最大化、Del 经确认删自己的裁切子图 | `anylabeling/custom/crop_tool/` | `tests/custom/crop_tool/` | 1 个（1 行 import + 1 行调用） | 1 |
 | preview_tool | 拖入图片目录（含子目录）按目录树顺序预览并叠加 LabelMe 标注；左侧目录树 + 文件；按得分/尺寸/类别过滤（总开关）；把当前图与边车 json 直接拷进所选输出目录（扁平、不建子目录）或把同 stem 副本移入 dsh-trash，输出目录不得等于输入目录，单文件处理后自动跳下一张（跨目录连续）；窗口可最大化；启动空窗口、输出目录不持久化 | `anylabeling/custom/preview_tool/` | `tests/custom/preview_tool/` | 1 个（1 行 import + 1 行调用） | 2 |
-| filter_tool | Tool 菜单「滤镜工具」：像素值过滤 / 直方图均衡化 / 高斯滤波 / Sobel 梯度增强按右侧列表顺序叠加，左侧并排显示原图与滤镜预览；确认后当前图与之后所有图片自动应用；只改画布显示，不修改原图与标注；可点击 Tool 菜单或左侧工具栏「显示原图」切换；可把当前滤镜链导出到所选目录下的「原目录名_filtered」并复制边车 json | `anylabeling/custom/filter_tool/` | `tests/custom/filter_tool/` | 1 个（1 行 import + 1 行调用） | 2 |
+| filter_tool | Tool 菜单「滤镜工具」：像素值过滤 / 直方图均衡化 / 高斯滤波 / Sobel 梯度增强按右侧列表顺序叠加，左侧并排显示原图与滤镜预览；确认后当前图与之后所有图片自动应用；只改画布显示，不修改原图与标注；可用左侧工具栏「显示原图」或按 H 切换；可把当前滤镜链导出到所选目录下的「原目录名_filtered」并复制边车 json | `anylabeling/custom/filter_tool/` | `tests/custom/filter_tool/` | 1 个（1 行 import + 1 行调用） | 2 |
 | yolo_to_labelme | Tool 菜单「YOLO 转 LabelMe」：把导出的 YOLO 数据集（图片 + 同名 txt，或 images/ + labels/）按 class.txt 还原成图片旁的 labelme json；已有同名 json 默认跳过，可勾选覆盖 | `anylabeling/custom/yolo_to_labelme/` | `tests/custom/yolo_to_labelme/` | 1 个（1 行 import + 1 行调用） | 1 |
+| cluster_analysis | Tool 菜单「聚类分析」：DINOv2 特征数据集数据体检（有目标→逐目标裁剪、无目标→整图），重复/疑似错标/聚类/候选新类 + 报告导出；缩略图右键标记删除（遮罩提示）+ 导出数据 zip（zip 内 valid/ 有效数据、deleted/ 已删除数据）；拆分训练/验证集并导出 YOLO 检测 zip（重复组优先、簇内两边保底、比例上下限严格校验；类别文件必填且支持选择/拖拽，zip 带 data.yaml + class.txt），只读不改数据 | `anylabeling/custom/cluster_analysis/` | `tests/custom/cluster_analysis/` | 1 个（1 行 import + 1 行调用） | 2 |
 
 依赖分类的含义（下表每行都标一个）：
 
@@ -2136,15 +2137,15 @@ Tool 菜单「滤镜工具」打开一个非模态窗口：左侧并排显示「
 指定值，默认 0）、直方图均衡化（可在直方图统计中排除一个亮度值，例如 0）、高斯滤波
 （核大小 + σ）、梯度增强（亮度通道 Sobel，可叠加橙红高亮或输出灰度梯度图，带平滑 σ、
 强度、阈值）。确认后链立即作用于当前画布，之后每次切换图片都自动套用；取消/关闭
-丢弃本次编辑。链只存在会话内，不写配置。滤镜生效后可在 Tool 菜单或左侧工具栏
-点击「显示原图」切换原图/滤镜显示。「导出...」把当前工作链应用到当前文件列表
-中的全部图像，输出到所选目录下的「原目录名_filtered」，并复制边车 json；
-只读取原图与 json，不修改原数据。
+丢弃本次编辑。链只存在会话内，不写配置。滤镜生效后可点击左侧工具栏
+「显示原图」或按 H 切换原图/滤镜显示（Tool 菜单不再追加该入口）。
+「导出...」把当前工作链应用到当前文件列表中的全部图像，输出到所选目录下的
+「原目录名_filtered」，并复制边车 json；只读取原图与 json，不修改原数据。
 
 ### 代码与体量
 
-`anylabeling/custom/filter_tool/`（8 个文件 2706 行）；测试 `tests/custom/filter_tool/`
-（7 个文件 1625 行）。
+`anylabeling/custom/filter_tool/`（8 个文件 2729 行）；测试 `tests/custom/filter_tool/`
+（7 个文件 1647 行）。
 
 ### 入口符号
 
@@ -2161,7 +2162,8 @@ Tool 菜单「滤镜工具」打开一个非模态窗口：左侧并排显示「
 - `anylabeling/views/labeling/label_widget.py`（`LabelingWidget.__init__`）：`install_filter_tool(self)`
 - 软挂载：`Canvas.paintEvent` 由 `FilterDisplayController` 在 custom 内做实例级包装
   （`anylabeling/custom/filter_tool/display.py`），上游画布文件零改动；
-  Tool 菜单与 `widget.tools` 工具栏的「显示原图」action 由 `installer` 追加，
+  `widget.tools` 工具栏的「显示原图」action 与单键 H 快捷键由 `installer` 追加
+  （action 不再加入 Tool 菜单；快捷键通过 `widget.addAction` 注册在同一 action 上），
   不包装上游菜单/工具栏方法；`widget._filter_tool_dialog` 由 `launch_filter_tool`
   持有并复用。
 
@@ -2170,7 +2172,7 @@ Tool 菜单「滤镜工具」打开一个非模态窗口：左侧并排显示「
 | 上游 | 分类 | 用途 |
 |---|---|---|
 | `LabelingWidget.menus` | direct | Tool 菜单 action 追加 |
-| `LabelingWidget.tools` | direct | 左侧 Tools 工具栏追加「显示原图」action |
+| `LabelingWidget.tools` | direct | 左侧 Tools 工具栏显示「显示原图」action（带单键 H） |
 | `LabelingWidget.canvas` | direct | 显示钩子的宿主 |
 | `LabelingWidget.filename` | direct | 预览窗口显示当前图片名；无文件列表时导出当前图 |
 | `LabelingWidget.image_list` | direct | 导出时枚举当前文件列表中的全部图像 |
@@ -2191,10 +2193,11 @@ Tool 菜单「滤镜工具」打开一个非模态窗口：左侧并排显示「
 - **滤镜顺序**：列表从上到下执行；未勾选的行保留但不执行；空链或全部停用等于关闭滤镜。
 - **双窗格同步**：原始图像和滤镜预览的滚轮缩放、左键拖拽、双击复位保持同步；
   两侧视口尺寸相同时复制相同变换与滚动位置，尺寸不同时对齐场景中心。
-- **点击切换原图/滤镜**：Tool 菜单和左侧 Tools 工具栏共用一个 checkable「显示原图」
-  action，勾选时 `set_bypass(True)` 让 paint 直接画 `canvas.pixmap` 原图，取消勾选恢复
-  滤镜；无生效滤镜时 action 禁用；清空或替换滤镜链会自动取消原图状态；仍不写回
-  `Canvas.pixmap`。
+- **点击/快捷键切换原图/滤镜**：左侧 Tools 工具栏有一个 checkable「显示原图」action，
+  带单键 H（`WindowShortcut`，通过 `widget.addAction` 注册到 widget），勾选时
+  `set_bypass(True)` 让 paint 直接画 `canvas.pixmap` 原图，取消勾选恢复滤镜；
+  无生效滤镜时 action 禁用（H 也不响应）；清空或替换滤镜链会自动取消原图状态；
+  Tool 菜单不追加该 action；仍不写回 `Canvas.pixmap`。
 - **导出所有图像与 json**：窗口「导出...」使用当前工作链（未确认的编辑也生效），
   处理 `widget.image_list` 的全部图像；在所选目录下创建
   `<源根目录名>_filtered/`，保留相对子目录，并把每张图的边车 json 复制到
@@ -2221,8 +2224,9 @@ Tool 菜单「滤镜工具」打开一个非模态窗口：左侧并排显示「
 ### 测试
 
 `python -m pytest -p no:cacheprovider tests/custom/filter_tool -v`（PyQt6 offscreen）。
-纯算法、QImage 转换、paint 钩子、真实 Canvas 渲染、「显示原图」action 的点击切换与
-状态同步、梯度增强的叠加/灰度/阈值/非法模式、导出目录命名/批量写入/边车 json
+纯算法、QImage 转换、paint 钩子、真实 Canvas 渲染、「显示原图」action 的点击切换、
+单键 H 的元数据（WindowShortcut / 注册到 widget / 不在 Tool 菜单）与状态同步、
+梯度增强的叠加/灰度/阈值/非法模式、导出目录命名/批量写入/边车 json
 复制/取消/冲突/对话框流程、窗口列表/参数/确认与 launcher 均有覆盖。
 
 ### 已知坑
@@ -2238,10 +2242,17 @@ Tool 菜单「滤镜工具」打开一个非模态窗口：左侧并排显示「
 - 梯度增强只在亮度通道计算，等亮度但色相不同的边界可能较弱；默认 `gain=3.0`、
   `smooth=1.0`、`threshold=0`，噪声大时可提高平滑或阈值。Sobel 固定 3×3；
   1×1/2×2 等极小图的梯度为 0（overlay 原图、gradient 黑图）。
-- 「显示原图」action 在 `populate_mode_actions` 之后追加到 `widget.tools`；当前上游
-  只在初始化时重建工具栏，若未来运行期重建，需要像 smudge_tool 一样包装恢复。
-- 无生效滤镜时「显示原图」action 禁用；清空或替换滤镜链会自动取消原图显示，
-  避免按钮勾选但没有滤镜生效。
+- 「显示原图」action 在 `populate_mode_actions` 之后追加到 `widget.tools`；它不再
+  加入 Tool 菜单，单键 H 通过 `widget.addAction` 注册在同一个 action 上，不要另建
+  QShortcut，否则勾选状态会分成两份。当前上游只在初始化时重建工具栏，若未来运行期
+  重建，需要像 smudge_tool 一样包装恢复。
+- 无生效滤镜时「显示原图」action 禁用，H 也不会响应；清空或替换滤镜链会自动取消
+  原图显示，避免按钮勾选但没有滤镜生效。单键 H 不在设置页的可配置快捷键表中；
+  若用户把别的 action 自定义成 H，Qt 会出现 ambiguous shortcut。
+- `LabelingWidget.actions` 是上游 `utils.Struct`，会遮蔽继承来的
+  `QWidget.actions()`；判断 action 是否已注册要用
+  `QtWidgets.QWidget.actions(widget)`，不能写 `widget.actions()`（启动即
+  `TypeError: 'Struct' object is not callable`）。测试的 FakeWidget 已模拟该遮蔽。
 - 导出会按 EXIF 方向摆正后重编码（GIF 只写首帧），因此输出像素方向/编码可能与源文件
   的原始字节不同；源文件本身只读。边车 json 只复制、不改写；没有 json 的图只导出
   图像，并在完成提示中给出缺失数量。
@@ -2333,6 +2344,383 @@ Upload 菜单的 Upload COCO Annotation 与 CLI 的 `coco2xlabel` 任务处理�
 - split 只认 `images` / `labels` 这两个目录名，`images_processed` 之类不会自动配对。
 - 覆盖已有 json 时上游 `save_json` 直接写盘（非原子）；中途失败可能留下半文件。
 - 大数据集在主线程跑，每张之间 `processEvents`，超大目录期间界面仍可能阶段性忙。
+
+## cluster_analysis
+
+### 职责
+
+Tool 菜单「聚类分析」打开非模态子窗口：对所选图片目录（及其子目录）扫描
+`图片 + 同名 LabelMe json`，用 DINOv2 特征做训练前数据体检——重复/近重复、
+类内离群与疑似错标、无监督聚类、类别混杂与候选新类，并导出复核清单。
+
+**固定分析口径（不可配置）**：图片有至少一个有效标注目标 → 每个目标裁剪一个
+特征样本，不再对整图提特征；图片没有任何有效目标（无 json / json 无 shapes /
+shapes 全无效）→ 对整张图提取一个背景样本。目标级与背景级样本分别做重复、
+聚类与统计，结果页用「目标 / 背景整图」浏览切换器查看。
+
+工具只读：不修改图片与 json、不删除文件、不自动改标签；所有写盘只发生在
+模型缓存、特征库与用户选择的报告目录内。
+
+**结果页预览**：聚类页与重复组页的目标样本缩略图取标注框周围的方形上下文
+（bbox 长边 ×2，最少 48px，clamp 到图片），缩放填满缩略图，并把标注框以绿框
+画回（每边外扩 5 显示像素、线宽 2px），因此细长缺陷也能带背景看清；背景整图
+样本显示整图且不画框。聚类页的缩略图网格按**图片**去重：同一张图有多个目标落在
+同一簇时只显示一张缩略图（保留该图在此簇内 bbox 面积最大的目标），详情与成员行
+显示「N 个成员（M 张图片）」，避免同一张图重复出现；重复组页也在分析阶段按图片
+合并（见 R20），组内每张图只显示一张代表卡；问题页（本样本 + 近邻）仍按样本逐个
+显示。问题页选中一行时，在表格下方预览区并排展示该
+样本与最近 3 个近邻（标题带余弦相似度，双击缩略图可在主窗口打开对应图片）。
+
+**结果页大图预览**：聚类页右侧、重复组页右侧、问题页近邻列表右侧各有一块大图
+预览；选中缩略图/成员后显示整图：目标 bbox 为绿色，同一张图里其它标注目标用
+蓝色框标出；结果是页工具栏有「自动聚焦目标」可勾选按钮（默认开）：开启时选中
+样本后自动把目标居中并放大到预览区约 1/3（受 1~6× 缩放上限约束），关闭后首次
+显示直接从 1× 整图开始；支持滚轮按固定步长缩放（1×~6×，不强制落在 1×）、
+拖动平移，双击或右键/Esc 复位到 1×（整图居中，不回到聚焦视图）；**选中图片会
+自动在主窗口打开**
+（主窗口 dirty 或设置了输出目录时跳过并提示），不必再手动切回主窗口。
+
+**标记删除与导出数据**：聚类 / 重复组 / 问题三处缩略图支持右键菜单，当前唯一
+菜单项为「标记删除 / 取消标记删除」；标记单位是图片（`image_relpath`），不修改数据集。
+被标记图片在三处缩略图上显示半透明遮罩 +「已标记删除」，标题变红，大图预览显示红色
+角标并在详情行标注，工具栏显示「已标记删除 N 张」。结果页工具栏「导出数据...」把
+本次扫描到的图片与同名 json 打包为 zip：zip 内分两个顶层目录，未标记图片进 `valid/`、
+被标记图片进 `deleted/`，两者都保留数据集内相对目录结构，无 json 的图片只打包图片；
+先写 `<zip>.part`、成功后原子换名，取消/失败时半成品移入 `%TEMP%\dsh-trash`。
+
+**拆分训练/验证集（YOLO 检测）**：结果页工具栏「拆分数据集...」打开模态窗口，按
+「重复组优先、聚类其次、单图最后」拆分本次分析覆盖的未标记图片；三个参数是目标
+验证集比例、比例下限、比例上限。最终实际验证占比必须落在上下限内，否则拒绝写 zip；
+严格保底导致比例无法满足时也会在预览红字说明。导出 zip 根目录为 `data.yaml` 与
+`class.txt`，下面 images 与 labels 两个目录，各自再分 train/val，背景图写空
+`.txt` 作为负样本；标签由分析样本生成（HBB），不重新解析 json；**类别文件必填**，
+可用「选择...」浏览，也可直接把文件拖入类别文件输入框；按文件行号固定 YOLO
+类别 ID（未选择时不能导出）；随机 seed 沿用分析 seed，拆分参数不持久化。
+
+**目录拖拽**：可以把文件夹直接拖到窗口任意位置或配置页，立即成为数据目录并触发
+扫描；拖入图片文件时取其所在目录；拖入其它文件不接收。分析/模型下载进行中拒绝拖拽
+并提示（避免换目录打断当前运行）。
+
+**参数说明**：配置页每个参数（裁剪、采样、推理、重复/离群/聚类）都在参数名与输入
+框上带悬停说明，顶部有提示行；说明文本集中在 `config_page.PARAM_TIPS`。
+
+### 代码与体量
+
+`anylabeling/custom/cluster_analysis/`（36 个 `.py` / 17,733 行）：顶层
+`types.py`、`config.py`、`settings.py`、`indexing.py`、`geometry.py`、
+`preprocessing.py`、`model_store.py`、`embedder.py`、`feature_store.py`、
+`pipeline.py`、`worker.py`、`report.py`、`zip_export.py`、`split_export.py`、
+`bridge.py`、`installer.py`、`launcher.py`、`__main__.py`；`analysis/`
+（6 个：vectors / duplicates / outliers / clustering / summary / `__init__`）；
+`ui/`（11 个：dialog / config_page / results_page / progress_page / thumbnails /
+scatter / reanalysis_dialog / big_preview / split_dialog / scan / `__init__`）。
+测试 `tests/custom/cluster_analysis/`（29 个 `.py` / 11,204 行 / 489 个用例）。
+
+### 入口符号
+
+`anylabeling.custom.cluster_analysis.install_cluster_analysis`（幂等，运行时把
+Tool 菜单项追加到 `widget.menus.tool`）、
+`anylabeling.custom.cluster_analysis.launch_cluster_analysis`（单实例窗口）、
+`anylabeling.custom.cluster_analysis.pipeline.run_analysis`（无 Qt 的纯函数
+流水线，CLI 与冒烟复用）、
+`anylabeling.custom.cluster_analysis.split_export.build_split_plan`（无 Qt 的
+训练/验证拆分计算，返回 `SplitPlan`）、
+`anylabeling.custom.cluster_analysis.split_export.export_split_zip`（把
+`SplitPlan` 写成 YOLO 检测 zip）。
+
+### 挂载点（锚点原文，行号见 contract.json）与软挂载
+
+- 模块级 import：`from anylabeling.custom.cluster_analysis import install_cluster_analysis`
+- `LabelingWidget.__init__` 的 install 段：`install_cluster_analysis(self)`
+- 软挂载：`widget._cluster_analysis_action` 由 `install_cluster_analysis` 持有
+  （重复安装复用同一个 action）；`widget._cluster_analysis_dialog` 由
+  `launch_cluster_analysis` 持有，窗口销毁时清空（反复点菜单只开一个窗口）。
+
+### 依赖的上游状态
+
+| 上游 | 分类 | 用途 |
+|---|---|---|
+| `LabelingWidget.menus` | direct | 运行时把 action 追加进 Tool 菜单 |
+| `LabelingWidget.error_message` | direct | 启动失败/异常兜底提示 |
+| `LabelingWidget.load_file` | direct | 结果双击在主窗口打开对应图片 |
+| `LabelingWidget.dirty`、`LabelingWidget.output_dir` | direct | 打开主窗口前的只读闸门（避免丢失未保存标注 / 绕过输出目录） |
+| `anylabeling.views.labeling.utils`（`qt.new_action`、`qt.new_icon_path`） | direct | 创建菜单动作与图标 |
+| `anylabeling.config.get_work_directory` | direct | 模型缓存、特征库与默认报告目录的根 |
+| `anylabeling.services.auto_labeling.engines.OnnxBaseModel` | direct | ONNX 会话（与上游同一 provider/设备约定） |
+| `anylabeling.app_info.__preferred_device__` | direct | 默认推理设备 |
+
+### 行为级契约（不可机器校验）
+
+- R1 **只读**：数据集目录只被读取；图片与 json 不写、不删、不移动；建议只导出。
+- R2 **挂载最小化**：上游只允许 2 行（import + install 调用）；菜单项由 installer
+  运行时追加，不进入上游菜单元组，不新增上游方法。
+- R3 **启动惰性**：包 `__init__` 只导出惰性包装函数；对话框、onnxruntime、
+  numpy 均在函数体内 import，应用启动不付额外代价。
+- R4 **固定口径**：有目标 → 仅逐目标裁剪；无目标 → 整图；不存在范围开关。
+- R5 **缓存键**：`feature_key = sha256(PREPROCESS_VERSION|model_id|image_sha1|scope|crop_spec)`，
+  `crop_spec = kind | shape_type | bbox | pad_ratio | min_object_px | input_size`；
+  label 不参与键，因此只改标签时特征复用；bbox / 外扩比例 / 最小目标尺寸 /
+  输入尺寸 / 模型变化必须失效。
+- R6 **线程生命周期**：ONNX 会话只在 worker 线程创建与使用；取消后断开信号并
+  保留引用；窗口关闭时 `cancel + wait(3000)`，超时走 orphan 集合，绝不让
+  QThread 在运行中被销毁。
+- R7 **打开主窗口不弹模态**：主窗口 `dirty` 或 `output_dir` 非空只写状态行并跳过。
+- R8 **导出**：目录重名自动追加序号；拒绝导出到数据集目录内部；不覆盖已有文件。
+- R9 **删除政策**：**特征缓存清理按用户明确要求直接删除数据库文件（不可恢复，不进入
+  dsh-trash）**；其余临时/损坏文件（模型损坏副本、下载中断的 .part）仍移动到
+  `%TEMP%\dsh-trash\<时间戳>` 并在界面回显路径。
+- R10 **阈值不可跨模型复用**：换模型变体后重复/离群阈值需重新校准（结果页提供阈值
+  滑块与计数预览，无需重跑模型）。
+- R11 **重复边与图片级合并**：目标级只用 embedding kNN 边（同一张图多个目标按文件
+  哈希会被误判，故目标级不加 exact-file 边）；背景级（每图恰好一个样本）额外追加
+  完全相同文件的边。所有样本级组件随后按 `image_relpath` 合并：共享同一张图片的
+  组件并成一组，因此一张图最多出现在一个重复组；合并后只保留图片数 >= 2 的组
+  （同一张图内部的近重复标注不再列为重复组）。混合组（exact-file 与 embedding）
+  kind 记 embedding，全部来自 exact-file 才记 exact-file。
+- R12 **大样本说明**：单级样本数很大时 kNN/聚类为 O(n^2) 级别，本版本不做自动抽样
+  （见已知坑）；界面进度与报告会显示真实样本数，建议先用 max_images 截取或分目录分析。
+- R13 **拖拽语义**：目录 → 本身；图片文件 → 其所在目录；其它文件不接收。拖拽入口在
+  主窗口（QDialog）与配置页两处，分析/下载进行中拒绝拖拽。拖拽后自动切回配置页并
+  显示"已载入数据目录"。
+- R14 **预览上下文与标注框**：目标样本缩略图取 bbox 周围的方形上下文（边长 =
+  bbox 长边 × `PREVIEW_CONTEXT_SCALE`(2.0)，下限 `MIN_CONTEXT_PX`(48px)，再
+  clamp 到图片），缩放到填满缩略图盒（允许放大），再把 bbox 以 `BBOX_COLOR`
+  绿框画回（每边外扩 `BBOX_MARGIN_PX`=5 显示像素、线宽 `BBOX_WIDTH`=2）；
+  None/非法/退化/越界框回退整图，背景整图样本一律显示整图且不画框；聚类页、
+  重复组页与问题页近邻预览共用同一规则。
+- R15 **近邻信息**：离群问题 `OutlierHit` 携带 `nearest` / `nearest_sims`（最多
+  `analysis.outliers.NEAREST_NEIGHBOURS = 3` 个、余弦相似度降序、round 4 位）；
+  离群阶段 kNN 只计算一次（k = max(knn_k, 3)），问题页与 report.json 的
+  outliers 条目（`asdict`）直接消费。
+- R16 **大图预览**：聚类/重复组/问题三处的选中样本显示整图；目标 bbox 为绿框、
+  同一张图的其它标注目标为蓝框（来自同名 LabelMe json，按 `geometry.shape_bbox`
+  转换，按 image_relpath 缓存解析结果）。显示后自动聚焦：目标居中且占预览区
+  约 1/3（`FOCUS_TARGET_RATIO`），缩放上限 `MAX_ZOOM`=6，并允许最多 35% 的空白
+  边距（`FOCUS_EDGE_SLACK`）保证图片边缘的目标也能居中；重绘只发生在预览层，
+  不改变特征/样本/报告。用户可滚轮按固定步长缩放（1×~6×，clamp 在 1× 与
+  `MAX_ZOOM`，不强制落点）、拖动平移，双击或右键/Esc 复位到 1× 整图视图；尺寸
+  为 0 的样本不画框。用户选中样本时自动经
+  `bridge.open_in_main_window` 在主窗口打开（dirty 或输出目录时跳过并写状态行，
+  不弹模态），重建/切换 scope 期间的自动选中由 `_suppress_open` 抑制；三处预览
+  共用一个 loader（`BIG_CACHE_LIMIT` 条 LRU、`BIG_THUMB_SIZE` 解码上限），异步
+  加载、旧 token 丢弃。自动聚焦只在载入样本时发生（`set_focus_on_load`），可用
+  结果页工具栏「自动聚焦目标」按钮开关（默认开、不持久化，只影响首次显示）；
+  双击/右键/Esc 后停在 1× 整图视图，重新选中样本才会再次聚焦。
+- R17 **聚类缩略图按图去重**：聚类页缩略图网格中每个簇内每张图片只显示一次：同一
+  图片的多个目标样本落在同簇时合并为一张卡片，保留 bbox 面积最大的目标
+  （`_target_area`），因此细长/小目标不会顶掉大目标；成员计数（簇列表、详情）仍
+  使用样本数，图片数不同时详情与成员行标注「（M 张图片）」。按 `image_relpath`
+  判定同图；同一图片的目标分属不同簇时各簇各显示一次（簇是独立复核单位）。重复组
+  页（成对相似）与问题页（本样本 + 近邻）不合并，仍按样本显示。
+- R18 **标记删除与遮罩显示**：聚类 / 重复组 / 问题三处缩略图右键弹出单动作菜单，
+  未标记时文案「标记删除」、已标记时「取消标记删除」；右键不改变选中项、不触发
+  「选中即主窗口打开」，大图预览的右键仍是复位到 1×（R16 不变）。标记键是图片
+  `image_relpath`：同一张图在三处网格的所有卡片同时显示半透明遮罩 +「已标记删除」
+  并把标题变红，大图预览显示红色角标、详情行追加「已标记删除（导出到 deleted/）」；
+  工具栏计数「已标记删除 N 张」与状态行即时更新。标记只存内存：不写数据集、不写
+  报告、不重新分析；`set_result` 时同数据目录且新结果仍含该图片则保留（重新分析不
+  丢标记），数据目录变化、结果清空或图片不在新结果中则丢弃；关闭窗口即丢失，不写
+  QSettings。
+- R19 **数据 zip 导出（valid/ + deleted/）**：工具栏「导出数据...」把本次扫描到的
+  图片与同名 json 打包为 zip，zip 内分两个顶层目录：未标记图片进 `valid/`、被标记
+  图片进 `deleted/`，两者都保留数据集内相对目录结构（arcname 用正斜杠）；无 json 的
+  图片只打包图片，json 按字节原样复制；缺失的图片跳过并计数，缺失的 json 只影响计数。
+  数据源是 `result.dataset.records`（`max_images` 截断时只含已分析子集；records 为空
+  时回退 dataset.samples 去重）；只有 valid 与 deleted 都为空时才拒绝导出，全部图片
+  都被标记时仍导出一个 valid/ 为空、deleted/ 有内容的 zip。默认文件名
+  `<目录名>_export_<YYYYmmdd_HHMMSS>.zip`。目标路径不允许位于数据目录内部；重名不
+  覆盖，自动 `_2`/`_3` 后缀；保存对话框关闭系统覆盖确认。写入 `<zip>.part`，成功后
+  `os.replace` 原子换名；取消或失败保留 `.part`，由弹窗经
+  `model_store.move_to_trash` 移入 `%TEMP%\dsh-trash`；导出进行中禁用按钮、拒绝
+  二次导出与关窗；zip 内不写 manifest、classes 或报告。
+- R20 **重复组按图片显示**：分析阶段按图片合并后，重复组表格第二列为「图片数」
+  （组内不同 `image_relpath` 数量，等于选中组后网格里的卡片数）；组内每张图片只
+  显示一张代表卡，取 bbox 面积最大的目标；标签分布与「跨类」按代表标签重算，
+  数量之和等于图片数。排序与 `group_id` 按图片数降序、再按样本数降序。组内数据
+  成员仍是全部目标样本，因此报告 duplicates.csv 的 members/size 仍按样本（size=组内
+  样本数），与界面的「图片数」口径不同；阈值预览可传 samples 让「受影响」同样只
+  统计图片数 >= 2 的组件。
+- R21 **拆分为 YOLO 训练/验证集**：结果页「拆分数据集...」打开模态窗口，三个输入
+  为目标验证集比例 T、比例下限 L、比例上限 U（默认 20% / 10% / 30%）；比例分母是
+  **图片数**（不是样本数/目标框数）。候选集等于数据 zip 的 valid（本次扫描 records
+  中未标记且图片存在的图片，`max_images` 截断时只含已分析子集），已标记删除的图片
+  不参与；缺失图片跳过并计数。重复组先整组分配，绝不跨集；存在重复组时训练/验证
+  各至少 1 组，只有 1 个重复组直接拒绝；没有重复组时跳过该阶段。随后处理排除重复组
+  后仍有 >= 2 张图的簇：每簇训练/验证各至少 1 张；只有 1 张图的簇、未聚类图片进入
+  最后池，先按目标比例补足再随机进训练/验证；剪枝后不足 2 张的重复组剩余图片先回到
+  所在簇（簇仍 >= 2 张就按簇拆，只有簇也只剩 1 张才进最后池）。多图簇
+  硬保底或整组粒度导致最终占比超出 [L, U] 时先做只动池图片、超保底簇图片或整组（来源
+  侧仍 >= 1 组/边）的边界修复；修复后仍越界则拒绝导出，并显示实际张数/占比与限制来源。
+  T 只是分配时的趋近值，实际占比只要落在区间内即可；低于下限与高于上限都拒绝。随机
+  使用分析配置 seed（相同结果+参数+seed 得到同一划分）。YOLO 标签由分析样本
+  （`dataset.samples` 的 object scope）生成：class_index cx cy w h 六位小数、坐标
+  clamp 到 0..1、零面积框跳过；背景图写空 txt；同组形状沿用扫描阶段的合并结果；
+  `max_objects_per_image > 0` 时只含分析保留的目标并在窗口警告；两图同目录同 stem
+  （大小写不敏感）会冲突时拒绝并指出图片。没有目标标签或没有任何可转换目标框时拒绝。
+  **类别顺序**：窗口必须选择一个类别文件（UTF-8，每行一个非空类别，不能重复；
+  可用「选择...」浏览，也可直接把文件拖入输入框；第 1 行是 YOLO 类别 0）；
+  按文件行号编号，数据集中的标签必须全部包含，缺失直接
+  拒绝，文件里额外的类别允许保留（用于和已有 YOLO 模型对齐）；未选择类别文件时
+  窗口禁用导出，不再自动排序。zip 根目录写 `data.yaml`
+  （train/val、nc、names；**不写 path**，以 yaml 所在目录为根，解压到任意位置可直接
+  训练；文件头注释记录实际比例/区间/seed）和 `class.txt`（每行一个类别，顺序与
+  `data.yaml` 的 names 完全一致；YOLO 训练实际读 data.yaml，class.txt 供外部流程/
+  人工核对）。目录为 images 与 labels 两个顶层目录（各自 train/val 子目录），保留
+  数据集内相对路径，arcname 用正斜杠。默认名 `<数据集名>_yolo_split_<YYYYmmdd_HHMMSS>.zip`；重名自动
+  `_2`；拒绝保存到数据目录内部；先写 `.part` 成功后原子换名，取消/失败移入
+  `%TEMP%\dsh-trash`；导出中禁用按钮、拒绝二次导出和关窗。拆分参数不持久化；
+  不做 manifest、分割/OBB/pose 或 CLI 拆分。
+
+### 测试
+
+`python -m pytest -p no:cacheprovider tests/custom/cluster_analysis -q`
+（Python + PyQt6 offscreen；不联网、不下载模型——流水线测试注入 FakeEmbedder）。
+实测 489 passed（约 24 秒）；契约自检 `python3 tests/custom/test_fork_contract.py`
+普通与 `XAL_CONTRACT_STRICT=1` 严格模式均 PASS。
+
+真机 E2E（主会话验证）：TEMP 合成 13 个样本的数据集（有目标/无目标/tags/重复副本），
+用 cached onnx-community/dinov2-small 模型（88.5 MB，sha256 校验）跑
+`python -m anylabeling.custom.cluster_analysis --dataset ... --export ... --quiet`：
+0.6 秒完成，8 个报告文件齐全，目标级近重复组 2 组、背景级完全相同文件组 2 组，
+samples.csv 13 行；模型冷下载实测 194 秒（hf-mirror，约 0.46 MB/s）。
+2026-11-02 预览 UI 真机 E2E（主会话）：TEMP 合成 18 目标 / 2 背景数据集（含 4 个
+细长条缺陷 b0 类），真 DINOv2 pipeline + offscreen 渲染结果页：聚类页 14 成员网格
+0 重叠、切换簇后截图字节级一致；细长条目标显示为 160×160 方形上下文图（不再是一条
+细缝）并带绿框；重复组页同样；问题页选中行下方 4 个缩略图（本样本 + 近邻 1-3，
+相似度 0.97/0.96/0.93）。大图预览：打开即自动聚焦（目标居中、占预览区约 1/3，
+a0_two 双目标样本聚焦到 ×1.38），同一张图的另一目标用蓝框标出；滚轮缩放到 ×1.95
+后 bbox 仍跟随，缩小按 1.25 步长逐级变化、双击复位到 1× 整图；关闭工具栏
+「自动聚焦目标」后选中样本首次显示为 ×1.0，重新勾选立即回到聚焦视图（×1.18）；
+重复组页与问题页右侧预览同样加载成功；聚类缩略图同图去重：a0_two 的双目标落在
+同一簇，簇 #0 由 14 个成员显示为 13 张卡片（a0_two 只出现一次，保留 bbox 更大的
+`object:a0_two.jpg#1`），详情显示「14 个成员（13 张图片）」，遍历所有目标簇均无
+重复图片。
+2026-11-02 标记删除 + 有效数据 zip 真机 E2E（主会话）：同一 TEMP 数据集（19 条
+records、36 个文件）真 DINOv2 pipeline + offscreen 结果页：标记 a0_01_copy 与
+b0_strip_01 后，簇页 / 重复组页对应卡片显示半透明遮罩 +「已标记删除」且标题变红，
+大图预览红色角标「已标记删除 · 导出到 deleted/」、详情行同步；工具栏「已标记删除
+2 张」，右键菜单文案在标记前后分别为「标记删除」「取消标记删除」；导出 zip 共 36 个
+条目 = `valid/` 17 张图片 + 15 个 json、`deleted/` 2 张图片 + 2 个 json（默认名
+`<目录名>_export_<时间戳>.zip`，状态行「有效 17 张图片 + 15 个 json；已删除 2 张图片
++ 2 个 json」），namelist 与 records 推演完全一致；导出前后数据集 36 个文件 sha1
+不变（只读）。
+2026-11-03 重复组图片合并真机 E2E（主会话）：同一 19 条 records 数据集真 DINOv2：
+目标级 3 个重复组，#0 为样本 10 / 图片 9（a0_two 的两个目标样本合并成一张代表卡，
+保留 bbox 更大的 `object:a0_two.jpg#1`）；表格行 `[#0, 9, 否, 0.96 - 1.00, a0 9]`，
+表头第二列为「图片数」，网格 9 张卡与图片数一致；遍历所有组确认没有任何图片出现在
+两个重复组里；提示行显示「3 个重复组（按图片合并，同一张图只显示一张卡片）」。
+既有回归 `edit_extras`（15 例）与 `ensure_label_file`（40 例）通过，应用 offscreen
+启动冒烟 exit 0。
+2026-11-03 训练/验证拆分真机 E2E（主会话）：TEMP 合成 26 条 records（24 张有目标 +
+2 张背景，含 4 组完全重复图），真 DINOv2 pipeline + offscreen 拆分窗口：真实分析得到
+4 个重复组（共 24 张，组内 6 张），标记删除 1 张背景图后候选 25 张；选择由数据集
+标签生成的类别文件（a0..b3）后，目标 20% / 下限 10% / 上限 30% 下计划训练 19 张、
+验证 6 张（实际 24.0%，8 类，训练/验证目标框 18/6），窗口预览显示「类别来自类别文件」、
+导出按钮可用；导出的 zip 共 52 个条目 = train 19 图 + 19 txt、val 6 图 + 6 txt、
+根 `data.yaml` 与 `class.txt`；yaml.safe_load 得到 train/val/nc/names 且无 path，
+class.txt 为 a0..b3 共 8 行、顺序与 names 一致；背景图 txt 为空，选中重复组均完整在
+同一侧，无图片同时出现在 train/val，数据集文件 sha1 不变。另有合成算法探针（4 个重复
+组 + 4 个多图簇 ×4 图 + 2 背景）验证多图簇每边 >= 1、重复组整组与 23.1% 实际占比；
+真实同色图片会被重复检测合并成重复组，因此多图簇路径主要由 test_ca_split_export.py
+的 30 个用例覆盖。本机未安装 ultralytics，未执行真实训练，只验证 YAML/目录结构。
+
+### 已知坑
+
+- onnxruntime 会话不可跨线程共享：推理会话必须在 worker 线程创建与使用。
+- QThread 在运行中被销毁会让进程 abort：取消后必须断开信号、保留引用，窗口
+  关闭要 wait 或 orphan。
+- 读图必须用 `bytes + PIL`（非 ASCII 路径安全）；不做 EXIF 自动旋转，与主窗口
+  显示口径一致，含 EXIF 方向的图片会在扫描警告里列出。
+- 模型来源为 hf-mirror（本机实测可达）；直连 huggingface.co 会超时，可配置
+  `XAL_DINOV2_MIRROR` 或选择本地 ONNX 文件。
+- QSettings 与其他自研功能共用 `("anylabeling","anylabeling")` store，所有键必须
+  带 custom/cluster_analysis/ 前缀；数据集/导出目录有意不持久化。
+- 单级样本数大（>50,000）时 kNN/聚类为 O(n^2) 级别，本版本不自动抽样；大数据集建议
+  先用 max_images 截取或按子目录分开分析。report 导出时还会为样本表重算一次 kNN 与
+  类质心统计，导出耗时随样本数增长。
+- 层次聚类（agglomerative）只在 n<=5000 时可用（scipy O(n^2) 距离矩阵），超过会回退
+  k-means 并写 warning；silhouette 最多采样 2000 点，自动 k 为启发式结果。
+- 缩略图缓存键 = 图片路径 + 裁剪框（不含 mtime），同路径文件被替换后需重启窗口才
+  刷新；完全越界但格式合法的 crop 会按自身 key 缓存一张等价整图的缩略图（无害，
+  仅多占一条 LRU）。预览上下文比例、框颜色/边距等常量不参与缓存键，调整这类
+  常量后需重启窗口（缩略图只在内存 LRU 中）。
+- 缩略图网格**不要退回 QListWidget 的 IconMode**：异步 setIcon 与
+  `setUniformItemSizes(True)` 组合会在切换数据后出现图片/文字重叠、丢图或丢文字；
+  现采用自写 FlowLayout + 固定尺寸 cell（图片 QLabel 与标题 QLabel 是兄弟控件，
+  结构上不可能重叠），选中边框必须用 paintEvent 自绘——stylesheet border 会挤掉
+  布局高度，正是旧实现 2px 重叠的来源之一。
+- 目标缩略图会被放大以填满 160×160 框（LANCZOS），放大只影响预览、不参与特征；
+  背景整图样本仍只缩不放。首屏 500 个 cell 一次性建控件、不做虚拟滚动（500 量级
+  真机可接受）。
+- 聚类页网格按 `image_relpath` 合并同一张图的目标样本（保留 bbox 面积最大的目标）；
+  只按图片路径判断，因此同一张图的目标分属不同簇时会在各簇各出现一次，这是有意的
+  （簇是独立复核单位）；重复组页（成对）与问题页（本样本 + 近邻）不合并。
+- 大图预览解码上限 `BIG_THUMB_SIZE`=(1024,1024)，三处共享 `BIG_CACHE_LIMIT`=24 条
+  LRU；超大图放大后是缩略清晰度，但 bbox 用源图宽高映射、不受解码尺寸影响；
+  源图宽高为 0 的异常样本不画框（不猜测）。
+- 大图预览的自动聚焦受 `MAX_ZOOM`=6 限制（极小目标最多放大到上限）；聚焦会让
+  目标居中并占预览区约 1/3，且允许最多 35% 空白边距（`FOCUS_EDGE_SLACK`），
+  这样靠近图片边缘的目标也能居中，否则只能尽量居中。
+- 「自动聚焦目标」按钮只影响结果页大图预览（默认开启、不写入 QSettings，窗口
+  重新打开恢复默认）；关闭后首次显示为 1× 整图，双击仍是 1× 复位。
+- 蓝色框来自同名 LabelMe json 的全部 shapes（`geometry.shape_bbox` 转换），无效
+  形状跳过；json 读取失败时只画绿色目标框。框只标位置、不画标签文字。
+- 大图预览的滚轮缩放（1~6×，固定 1.25 步长）/拖动平移只作用于预览控件，不改变
+  任何数据与报告；双击或右键/Esc 复位到 1× 整图（不是聚焦视图），选中新样本时
+  才重新自动聚焦。
+- 选中图片会自动在主窗口打开（R7 闸门：dirty 或输出目录时跳过并提示）；分析
+  结束后结果页重建时的默认选中不会自动打开（`_suppress_open`），避免一完成就
+  跑图。
+- 标记删除（R18）是纯内存状态：不写 QSettings、不写 sidecar，关闭窗口即丢失；重新
+  分析同一数据目录保留，换目录/清空结果清空。大图预览右键仍用于复位 1×，右键菜单
+  只在缩略图卡片上；右键不改变选中项、不触发「选中即主窗口打开」。
+- 数据 zip（R19）的数据源是本次扫描的 records：`max_images` 截断时只含已分析子集；
+  zip 内固定两个顶层目录 `valid/` 与 `deleted/`，无 json 的图片只打包图片，坏 json
+  也按字节原样复制（按文件是否存在而非解析结果判断有效性）；zip 内不写
+  manifest/classes/报告。全部图片都被标记时导出的是 `valid/` 为空、`deleted/` 完整的
+  zip，只有两个目录都为空才拒绝。重名自动 `_2` 后缀（保存对话框关闭覆盖确认），不
+  覆盖已有文件；取消/失败只留 `.part` 并由弹窗移入 `%TEMP%\dsh-trash`。
+- 重复组按图片合并后：同一图片的目标样本只会出现在一个组；只有一张图片内的近重复
+  标注不再列为重复组（报告/汇总同步减少）；组内数据成员仍是全部样本，界面「图片数」
+  与报告 duplicates.csv 的 size（样本数）口径不同，见 R20。已有分析结果不会自动重算，
+  需点「重新分析」（复用特征、不重跑模型）或重新分析后才应用新的分组。
+- 拆分训练/验证集（R21）的比例分母是**图片数**，不是样本数或目标框数；标记删除、
+  缺失图片会先排除，比例按剩余候选计算。目标 T 只是趋近值，实际占比在 [L, U] 内即可，
+  但严格保底（重复组整组、每个多图簇两边各 >= 1）可能把实际占比顶到区间外，此时窗口
+  直接拒绝并显示原因；不存在“尽量凑到目标”的二次抽样。空阶段（无重复组 / 无多图簇）
+  跳过；只有 1 个重复组直接拒绝；单图簇、未聚类图片进入最后池，先补比例再随机；
+  剪枝后只剩 1 张的重复组图片先回到簇阶段，只有所在簇也只剩 1 张才进最后池。
+- 拆分标签来自本次分析样本（`dataset.samples` 的 object scope），不会重新读取 json：
+  数据集在分析后被修改时，应先重新扫描/分析；`max_objects_per_image > 0` 时只导出
+  分析保留的目标，窗口会警告，要完整标签请设为 0 后重新分析；`max_images` 截断时
+  只拆分已分析子集。两个图片同目录同 stem（大小写不敏感）会让 YOLO 标签冲突，直接
+  拒绝并指出图片。
+- 类别文件是**必填的权威顺序**：未选择时窗口直接禁用导出；第 1 行就是类别 0，数据集
+  标签必须全部出现在文件里，缺失会拒绝；文件允许包含数据集没有的额外类别（用于和已有
+  YOLO 模型对齐）；空行、重复类别、空文件、非 UTF-8 都拒绝（空行会让行号与真实类别
+  错位，不做自动跳过）。zip 里的 `class.txt` 与 `data.yaml` 的 names 顺序完全一致；
+  外部流程若读 class.txt，以该文件为准即可。
+- 拆分参数不写 QSettings、不做“重新随机”；seed 沿用分析配置 seed，同一结果+参数+seed
+  得到同一划分。拆分依赖当前内存中的分析结果：关闭窗口或重启应用后需重新分析
+  （特征缓存会复用、不重跑模型）才能再次拆分。zip 内不写 manifest/报告；
+  `data.yaml` 故意不写 path，解压到任意位置以 yaml 所在目录为根；本机未安装
+  ultralytics，E2E 只用 yaml.safe_load 与目录结构验证，未执行真实训练。
+- `OutlierHit.nearest` / `nearest_sims` 是增量字段（默认空元组，旧构造兼容）；
+  report.json 的 outliers 条目因 `asdict` 自动多出这两个键，报告 schema 版本未变，
+  属向后兼容的增量字段。
+- 「清理缓存」是**永久删除**特征缓存数据库（不可恢复，按用户要求直接删除）；其它内部
+  移动（模型损坏副本、下载中断的 .part）仍移入 `%TEMP%\dsh-trash`。
+- 参数说明是悬停 tooltip（标签与控件都带），没有额外的帮助窗口；说明文本改动集中在
+  `config_page.PARAM_TIPS`。
+- `low_res` 目前只是样本标记：写入报告 `samples.csv` 的 `low_res` 列（1/0），供人工复核
+  筛选低清样本；不参与裁剪、模型输入、重复/离群/聚类，结果页也未画徽标。
+- `min_object_px` 参与特征缓存键：调整它会让极小目标的特征重算（只改标签仍然复用缓存）。
+- 「合并同组形状」按 LabelMe `shape.group_id`（主窗口「编辑 → 组 ID 管理器」设置）在
+  **同一张图内**合并：bbox 取并集、代表 label 取 shapes 顺序中第一个成员的 label；
+  同组内 label 不一致时后续成员的标签不会进入类别统计，建议标注时保证同组标签一致。
+  关闭该开关则每个形状各算一个目标（同一实例可能被重复计数）。
+- 模型变体切换后模型状态由主窗口刷新逻辑负责：配置页切换变体后如状态未更新，重新
+  打开窗口或点一次"下载/重新下载"前的状态刷新即可（不影响开始分析时的实际校验）。
 
 ## 变更台账
 

@@ -15,8 +15,8 @@ Modules:
 * viewer - the two read only image panes;
 * dialog - the window and its filter editor;
 * export - plan and write filtered copies plus sidecar json;
-* installer / launcher - the Tool menu and toolbar entries and one
-  window per widget.
+* installer / launcher - the Tool menu entry, the Tools toolbar toggle
+  with its H shortcut and one window per widget.
 
 Key rules:
 
@@ -30,8 +30,9 @@ Key rules:
   luminance, the Gaussian blur is an ordinary cv2 GaussianBlur;
   alpha is preserved;
 * the chain lives for the session only, nothing is persisted;
-* the checkable 显示原图 action in the Tool menu and the Tools
-  toolbar toggles between the raw image and the filtered image;
+* the checkable 显示原图 action stays in the Tools toolbar (not in
+  the Tool menu) and carries the single-key H shortcut; it toggles
+  between the raw image and the filtered image;
 * export reads the source images and json, writes new copies under
   <source dir>_filtered; it never overwrites an original file;
 * a new image needs no extra work: it replaces Canvas.pixmap, the

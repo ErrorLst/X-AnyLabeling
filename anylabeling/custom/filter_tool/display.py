@@ -20,6 +20,7 @@ from . import core
 __all__ = [
     "FilterDisplayController",
     "VIEW_HINT",
+    "VIEW_SHORTCUT",
     "filtered_qimage",
     "qimage_to_rgba",
     "rgba_to_qimage",
@@ -27,8 +28,12 @@ __all__ = [
 
 LOGGER = logging.getLogger(__name__)
 
+#: Fixed shortcut of the raw-view toggle. It is not part of the
+#: configurable shortcut table of the settings page.
+VIEW_SHORTCUT = "H"
+
 #: Hint appended to the filter tooltip and the dialog status.
-VIEW_HINT = "点击「显示原图」切换"
+VIEW_HINT = "按 %s 切换原图/滤镜" % VIEW_SHORTCUT
 
 #: Number of filtered pixmaps kept for the canvas and its compare image.
 CACHE_LIMIT = 2
@@ -235,7 +240,7 @@ class FilterDisplayController:
             action.setChecked(bool(self._bypass and active))
             tip = self._bypass_action_tip
             if active and self._bypass:
-                tip = "当前显示原图，点击恢复滤镜"
+                tip = "当前显示原图，按 %s 恢复滤镜" % VIEW_SHORTCUT
             action.setToolTip(tip)
             action.setStatusTip(tip)
         finally:

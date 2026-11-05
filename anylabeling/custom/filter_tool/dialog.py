@@ -43,7 +43,7 @@ RIGHT_MIN_WIDTH = 360
 HINT_TEXT = (
     "列表从上到下依次执行；勾选控制启用；确认后当前图与之后打开的"
     "所有图片都会应用。只改变显示，不修改图片与标注文件。"
-    "滤镜生效后可在 Tool 菜单或左侧工具栏" + VIEW_HINT + "。"
+    "滤镜生效后可在左侧工具栏点击「显示原图」，或" + VIEW_HINT + "。"
     "「导出...」可在所选目录下生成「原目录名_filtered」，"
     "并连同边车 json 一起导出（不改原图）。"
 )
@@ -255,7 +255,7 @@ class FilterDialog(QtWidgets.QDialog):
         self.cancel_button.setAutoDefault(False)
         self.confirm_button.setAutoDefault(False)
         self.confirm_button.setToolTip(
-            "滤镜生效后可在 Tool 菜单或左侧工具栏" + VIEW_HINT
+            "滤镜生效后可在左侧工具栏点击「显示原图」，或" + VIEW_HINT
         )
         self.cancel_button.clicked.connect(self.cancel)
         self.confirm_button.clicked.connect(self.confirm)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os.path as osp
 
-from PyQt6 import QtWidgets
+from PyQt6 import QtCore, QtWidgets
 
 from anylabeling.custom.filter_tool import core, installer, launcher
 import anylabeling.custom.filter_tool as filter_tool
@@ -61,14 +61,28 @@ class TestInstaller:
         assert view_action.text() == installer.VIEW_ACTION_TEXT
         assert view_action.isCheckable() is True
         assert view_action.isEnabled() is False
-        assert view_action.shortcut().isEmpty()
-        assert len(widget.menus.tool.actions()) == 2
+        assert view_action.shortcut().toString() == "H"
+        assert len(widget.menus.tool.actions()) == 1
         assert widget.menus.tool.actions()[0] is action
-        assert widget.menus.tool.actions()[1] is view_action
+        assert view_action not in widget.menus.tool.actions()
         second = installer.install_filter_tool(widget)
         assert second is action
         assert widget._filter_tool_view_action is view_action
-        assert len(widget.menus.tool.actions()) == 2
+        assert QtWidgets.QWidget.actions(widget).count(view_action) == 1
+        assert len(widget.menus.tool.actions()) == 1
+
+    def test_view_action_is_a_window_shortcut_not_a_menu_entry(self):
+        widget = keep(FakeWidget(image=make_image(make_rgb())))
+        installer.install_filter_tool(widget)
+        view_action = widget._filter_tool_view_action
+        assert view_action.shortcut().toString() == "H"
+        assert (
+            view_action.shortcutContext()
+            == QtCore.Qt.ShortcutContext.WindowShortcut
+        )
+        assert not callable(widget.actions)
+        assert QtWidgets.QWidget.actions(widget).count(view_action) == 1
+        assert view_action not in widget.menus.tool.actions()
 
     def test_view_action_goes_to_the_tools_toolbar(self):
         widget = keep(FakeWidget(image=make_image(make_rgb())))
@@ -96,7 +110,7 @@ class TestInstaller:
         assert widget.canvas._filter_tool_paint_wrapped is True
         controller.set_chain([core.default_spec(core.KIND_GAUSSIAN)])
         assert "生效中" in widget._filter_tool_action.toolTip()
-        assert "显示原图" in widget._filter_tool_action.toolTip()
+        assert "按 H 切换" in widget._filter_tool_action.toolTip()
         assert widget._filter_tool_view_action.isEnabled() is True
 
 
@@ -145,6 +159,7 @@ class TestPreviewAction:
         controller.set_bypass(True)
         assert view_action.isChecked() is True
         assert "当前显示原图" in view_action.toolTip()
+        assert "按 H 恢复滤镜" in view_action.toolTip()
         controller.set_bypass(False)
         assert view_action.isChecked() is False
         assert view_action.toolTip() == installer.VIEW_ACTION_TIP
