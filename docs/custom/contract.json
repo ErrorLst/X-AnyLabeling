@@ -33,7 +33,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/edit_extras -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 40, "anchor": "from anylabeling.custom.edit_extras import install_edit_extras", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2729, "anchor": "install_edit_extras(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2730, "anchor": "install_edit_extras(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
         {"target": "Canvas 事件过滤器", "wrapped_by": "WheelZoomFilter", "install_site": "anylabeling/custom/edit_extras/wheel_zoom.py:146"}
@@ -55,7 +55,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/ensure_label_file -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 41, "anchor": "from anylabeling.custom.ensure_label_file import install_ensure_label_file", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2710, "anchor": "install_ensure_label_file(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2711, "anchor": "install_ensure_label_file(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
         {"target": "LabelingWidget.load_file", "wrapped_by": "install_ensure_label_file", "install_site": "anylabeling/custom/ensure_label_file/label_file.py:41"}
@@ -75,10 +75,10 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/model_validation -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 39, "anchor": "from anylabeling.custom.model_validation import launch_model_validation", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 1132, "anchor": "model_validation = action(", "matcher": "startswith", "form": "menu_action", "owner": "LabelingWidget.__init__"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2133, "anchor": "model_validation,", "matcher": "line", "form": "menu_action", "owner": "LabelingWidget.__init__"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 3556, "anchor": "def open_model_validation(self):", "matcher": "line", "form": "method_body", "owner": "LabelingWidget.open_model_validation"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 3558, "anchor": "launch_model_validation(self)", "matcher": "line", "form": "call", "owner": "LabelingWidget.open_model_validation"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 1133, "anchor": "model_validation = action(", "matcher": "startswith", "form": "menu_action", "owner": "LabelingWidget.__init__"},
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2134, "anchor": "model_validation,", "matcher": "line", "form": "menu_action", "owner": "LabelingWidget.__init__"},
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 3558, "anchor": "def open_model_validation(self):", "matcher": "line", "form": "method_body", "owner": "LabelingWidget.open_model_validation"},
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 3560, "anchor": "launch_model_validation(self)", "matcher": "line", "form": "call", "owner": "LabelingWidget.open_model_validation"}
       ],
       "soft_mounts": [
         {"target": "widget._model_validation_dialog", "wrapped_by": "launch_model_validation", "install_site": "anylabeling/custom/model_validation/launcher.py:20"}
@@ -103,7 +103,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/smudge_tool -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 42, "anchor": "from anylabeling.custom.smudge_tool import install_smudge_tool", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2730, "anchor": "install_smudge_tool(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2731, "anchor": "install_smudge_tool(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts_prefix": "anylabeling/custom/smudge_tool/",
       "soft_mounts": [
@@ -132,7 +132,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/rename_tool -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 43, "anchor": "from anylabeling.custom.rename_tool import install_rename_tool", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2731, "anchor": "install_rename_tool(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2732, "anchor": "install_rename_tool(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
         {"target": "widget._rename_tool_dialog", "wrapped_by": "launch_rename_tool", "install_site": "anylabeling/custom/rename_tool/launcher.py:19"}
@@ -153,7 +153,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/reset_view_on_switch -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 45, "anchor": "from anylabeling.custom import reset_view_on_switch", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2733, "anchor": "reset_view_on_switch.install_reset_view_on_switch(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2734, "anchor": "reset_view_on_switch.install_reset_view_on_switch(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
         {"target": "LabelingWidget.load_file", "wrapped_by": "install_reset_view_on_switch", "install_site": "anylabeling/custom/reset_view_on_switch/view.py:37"}
@@ -173,7 +173,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/label_filter -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 44, "anchor": "from anylabeling.custom.label_filter import install_label_filter", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2732, "anchor": "install_label_filter(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2733, "anchor": "install_label_filter(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
         {"target": "LabelingWidget.import_image_folder", "wrapped_by": "LabelFilterController.import_image_folder", "install_site": "anylabeling/custom/label_filter/installer.py:224"},
@@ -220,7 +220,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/crop_tool -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 47, "anchor": "from anylabeling.custom.crop_tool import install_crop_tool", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2735, "anchor": "install_crop_tool(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2736, "anchor": "install_crop_tool(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
         {"target": "widget._crop_tool_dialog", "wrapped_by": "launch_crop_tool", "install_site": "anylabeling/custom/crop_tool/launcher.py:30"}
@@ -241,7 +241,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/preview_tool -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 46, "anchor": "from anylabeling.custom.preview_tool import install_preview_tool", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2734, "anchor": "install_preview_tool(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2735, "anchor": "install_preview_tool(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
         {"target": "widget._preview_tool_dialog", "wrapped_by": "launch_preview_tool", "install_site": "anylabeling/custom/preview_tool/launcher.py:40"},
@@ -264,7 +264,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/filter_tool -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 48, "anchor": "from anylabeling.custom.filter_tool import install_filter_tool", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2736, "anchor": "install_filter_tool(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2737, "anchor": "install_filter_tool(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
         {"target": "Canvas.paintEvent", "wrapped_by": "FilterDisplayController", "install_site": "anylabeling/custom/filter_tool/display.py:268"},
@@ -289,7 +289,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/yolo_to_labelme -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 49, "anchor": "from anylabeling.custom.yolo_to_labelme import install_yolo_to_labelme", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2737, "anchor": "install_yolo_to_labelme(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2738, "anchor": "install_yolo_to_labelme(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
         {"target": "widget._yolo_to_labelme_dialog", "wrapped_by": "launch_yolo_to_labelme", "install_site": "anylabeling/custom/yolo_to_labelme/launcher.py:19"}
@@ -311,7 +311,7 @@
       "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/cluster_analysis -v",
       "mounts": [
         {"file": "anylabeling/views/labeling/label_widget.py", "line": 50, "anchor": "from anylabeling.custom.cluster_analysis import install_cluster_analysis", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2738, "anchor": "install_cluster_analysis(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2739, "anchor": "install_cluster_analysis(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
         {"target": "widget._cluster_analysis_action", "wrapped_by": "install_cluster_analysis", "install_site": "anylabeling/custom/cluster_analysis/installer.py:63"},
@@ -323,6 +323,33 @@
         "anylabeling/config.py:@module": ["get_work_directory"],
         "anylabeling/services/auto_labeling/engines/__init__.py:@module": ["OnnxBaseModel"],
         "anylabeling/app_info.py:@module": ["__preferred_device__"]
+      }
+    },
+    "background_optimizer": {
+      "summary": "数据集工程：导入完整 LabelMe 数据集，自动导出纯缺陷 YOLO HBB/SEG 图片+txt 混合训练集；导入 ONNX 后只推理背景池，主窗口筛选，DINO 去重并导出下一轮训练集；背景池自动维护。",
+      "code": ["anylabeling/custom/background_optimizer/"],
+      "tests": ["tests/custom/background_optimizer/"],
+      "enter": [
+        {"module": "anylabeling.custom.background_optimizer", "symbol": "install_background_optimizer"},
+        {"module": "anylabeling.custom.background_optimizer", "symbol": "launch_background_optimizer"},
+        {"module": "anylabeling.custom.background_optimizer.ui.dialog", "symbol": "BackgroundOptimizerDialog"}
+      ],
+      "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/background_optimizer -v",
+      "mounts": [
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 51, "anchor": "from anylabeling.custom.background_optimizer import install_background_optimizer", "matcher": "line", "form": "import", "owner": "<module>"},
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 2740, "anchor": "install_background_optimizer(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+      ],
+      "soft_mounts": [
+        {"target": "widget._background_optimizer_action", "wrapped_by": "install_background_optimizer", "install_site": "anylabeling/custom/background_optimizer/installer.py:50"},
+        {"target": "widget._background_optimizer_dialog", "wrapped_by": "launch_background_optimizer", "install_site": "anylabeling/custom/background_optimizer/launcher.py:19"}
+      ],
+      "upstream": {
+        "anylabeling/views/labeling/label_widget.py:LabelingWidget": ["menus", "filename", "load_file", "dirty", "save_labels"],
+        "anylabeling/views/labeling/utils/qt.py:@module": ["new_action", "new_icon_path"],
+        "anylabeling/services/auto_labeling/engines/__init__.py:@module": ["OnnxBaseModel"],
+        "anylabeling/services/auto_labeling/__base__/yolo.py:YOLO": [],
+        "anylabeling/app_info.py:@module": ["__preferred_device__"],
+        "anylabeling/views/labeling/utils/opencv.py:@module": ["qt_img_to_rgb_cv_img"]
       }
     }
   }

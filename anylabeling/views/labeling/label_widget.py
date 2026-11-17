@@ -48,6 +48,7 @@ from anylabeling.custom.crop_tool import install_crop_tool
 from anylabeling.custom.filter_tool import install_filter_tool
 from anylabeling.custom.yolo_to_labelme import install_yolo_to_labelme
 from anylabeling.custom.cluster_analysis import install_cluster_analysis
+from anylabeling.custom.background_optimizer import install_background_optimizer
 
 from ...app_info import (
     __appname__,
@@ -2736,6 +2737,7 @@ class LabelingWidget(LabelDialog):
         install_filter_tool(self)  # 滤镜工具
         install_yolo_to_labelme(self)  # YOLO 转 LabelMe
         install_cluster_analysis(self)  # 聚类分析（DINOv2 数据体检）
+        install_background_optimizer(self)  # 背景数据优化工程
 
         self.set_text_editing(False)
 
