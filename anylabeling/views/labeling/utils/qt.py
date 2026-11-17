@@ -1,11 +1,14 @@
 import natsort
 import os
 import os.path as osp
-from math import sqrt
+from collections.abc import Sequence
+from math import hypot, sqrt
 
-import numpy as np
 from PyQt6.QtCore import Qt
 from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6.QtSvg import QSvgRenderer
+
+from .theme import get_theme
 
 from anylabeling.views.labeling.logger import logger
 from .image import get_supported_image_extensions
@@ -22,6 +25,11 @@ def apply_application_font(font_family):
     app_font = QtGui.QFont(default_font)
     if font_family:
         app_font.setFamily(font_family)
+    scale = getattr(app, "_xanylabeling_ui_scale", 1.0)
+    if app_font.pointSizeF() > 0:
+        app_font.setPointSizeF(app_font.pointSizeF() * scale)
+    else:
+        app_font.setPixelSize(round(app_font.pixelSize() * scale))
     app.setFont(app_font)
 
 
@@ -52,12 +60,53 @@ def scan_all_images(folder_path):
 
 
 def new_icon(icon, ext="png"):
+    svg_file = QtCore.QFile(f":/images/images/toolbar/{icon}.svg")
+    if ext in ("png", "svg") and svg_file.open(
+        QtCore.QIODevice.OpenModeFlag.ReadOnly
+    ):
+        data = bytes(svg_file.readAll()).replace(
+            b"currentColor", get_theme()["text"].encode()
+        )
+        svg_file.close()
+        pixmap = QtGui.QPixmap(96, 96)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(pixmap)
+        QSvgRenderer(QtCore.QByteArray(data)).render(painter)
+        painter.end()
+        return QtGui.QIcon(pixmap)
     return QtGui.QIcon(osp.join(f":/images/images/{icon}.{ext}"))
 
 
 def new_icon_path(icon, ext="png"):
     """Returns the resource path string for an icon."""
     return f":/images/images/{icon}.{ext}"
+
+
+def new_provider_icon(icon, ext="png", size=24):
+    scale = 2
+    pixmap = QtGui.QPixmap(size * scale, size * scale)
+    pixmap.setDevicePixelRatio(scale)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(pixmap)
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
+    painter.setPen(QtGui.QPen(QtGui.QColor(get_theme()["border"]), 1))
+    painter.setBrush(QtGui.QColor("#ffffff"))
+    painter.drawEllipse(QtCore.QRectF(0.5, 0.5, size - 1, size - 1))
+    bounds = QtCore.QRectF(3, 3, size - 6, size - 6)
+    clip = QtGui.QPainterPath()
+    clip.addEllipse(bounds)
+    painter.setClipPath(clip)
+    source = new_icon(icon, ext).pixmap(
+        QtCore.QSize((size - 6) * scale, (size - 6) * scale)
+    )
+    target = QtCore.QRectF(
+        0, 0, source.width() / scale, source.height() / scale
+    )
+    target.moveCenter(bounds.center())
+    painter.drawPixmap(target, source, QtCore.QRectF(source.rect()))
+    painter.end()
+    return pixmap
 
 
 def new_button(text, icon=None, slot=None):
@@ -145,23 +194,30 @@ def distance(p):
     return sqrt(p.x() * p.x() + p.y() * p.y())
 
 
-def distance_to_line(point, line):
-    p1, p2 = line
-    p1 = np.array([p1.x(), p1.y()])
-    p2 = np.array([p2.x(), p2.y()])
-    p3 = np.array([point.x(), point.y()])
-    if np.dot((p3 - p1), (p2 - p1)) < 0:
-        return np.linalg.norm(p3 - p1)
-    if np.dot((p3 - p2), (p1 - p2)) < 0:
-        return np.linalg.norm(p3 - p2)
-    if np.linalg.norm(p2 - p1) == 0:
-        return 0
-    line_vector = p2 - p1
-    point_vector = p1 - p3
-    cross_product = (
-        line_vector[0] * point_vector[1] - line_vector[1] * point_vector[0]
-    )
-    return abs(cross_product) / np.linalg.norm(line_vector)
+def distance_to_line(
+    point: QtCore.QPointF, line: Sequence[QtCore.QPointF]
+) -> float:
+    """Compute the shortest distance from a point to a segment.
+
+    Args:
+        point: Query point.
+        line: Two endpoints defining the segment.
+
+    Returns:
+        Distance in the same units as the coordinates.
+    """
+    start, end = line
+    dx = end.x() - start.x()
+    dy = end.y() - start.y()
+    x = point.x() - start.x()
+    y = point.y() - start.y()
+    projection = x * dx + y * dy
+    if projection <= 0:
+        return hypot(x, y)
+    length_squared = dx * dx + dy * dy
+    if projection >= length_squared:
+        return hypot(point.x() - end.x(), point.y() - end.y())
+    return abs(dx * y - dy * x) / sqrt(length_squared)
 
 
 def fmt_shortcut(text):
