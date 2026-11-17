@@ -2,11 +2,14 @@
 
 ``Canvas`` stays untouched: a ``WheelZoomFilter`` is installed on it and
 consumes the plain wheel before ``Canvas.wheelEvent`` can turn it into a
-scroll request. The two non zooming wheel gestures the canvas owns keep
+scroll request. The non zooming wheel gestures the canvas owns keep
 working, because the filter forwards them untouched:
 
-* ``Alt`` plus wheel adjusts the selected rectangle, and
-* ``Shift`` plus wheel moves the compare view split line.
+* ``Alt`` plus wheel adjusts the selected rectangle,
+* ``Alt`` plus ``Shift`` plus wheel moves the compare view split
+  line, and
+* a plain wheel scrolls when ``wheel_navigation_mode`` is
+  ``traditional``.
 
 The conditions of ``_canvas_owns_wheel`` mirror the branches of
 ``Canvas.wheelEvent``; upstream has to update both together.
@@ -36,8 +39,9 @@ def _canvas_owns_wheel(canvas, event):
 
     The conditions mirror the branches of ``Canvas.wheelEvent``: ``Alt``
     with a single unlocked rectangle selected belongs to the rectangle
-    micro adjustment, and ``Shift`` with a compare pixmap to the compare
-    split.
+    micro adjustment, ``Alt``+``Shift`` with a compare pixmap to the
+    compare split, and a plain wheel in the ``traditional`` navigation
+    mode to the canvas scroll.
 
     Args:
         canvas: The canvas the wheel event is delivered to.
@@ -47,6 +51,12 @@ def _canvas_owns_wheel(canvas, event):
         ``True`` when the canvas keeps ownership of the event.
     """
     mods = event.modifiers()
+    if (
+        mods == QtCore.Qt.KeyboardModifier.NoModifier
+        and getattr(canvas, "wheel_navigation_mode", "direct")
+        == "traditional"
+    ):
+        return True
     shapes = _selected_shapes(canvas)
     rectangle_selected = (
         len(shapes) == 1
@@ -64,7 +74,11 @@ def _canvas_owns_wheel(canvas, event):
         return True
     compare_pixmap = getattr(canvas, "compare_pixmap", None)
     if (
-        mods == QtCore.Qt.KeyboardModifier.ShiftModifier
+        mods
+        == (
+            QtCore.Qt.KeyboardModifier.AltModifier
+            | QtCore.Qt.KeyboardModifier.ShiftModifier
+        )
         and compare_pixmap is not None
         and not compare_pixmap.isNull()
     ):
@@ -85,7 +99,8 @@ class WheelZoomFilter(QtCore.QObject):
             return False
         canvas = self._canvas
         if getattr(canvas, "is_brush_mode", False):
-            # Brush edit mode keeps the wheel for the brush radius.
+            # Brush edit mode leaves the wheel to the canvas, which
+            # resizes the brush on Alt+wheel and zooms otherwise.
             return False
         delta = event.angleDelta()
         if delta.y() == 0:
@@ -99,7 +114,7 @@ class WheelZoomFilter(QtCore.QObject):
             return True
         if _canvas_owns_wheel(canvas, event):
             return False
-        canvas.zoom_request.emit(delta.y(), event.position().toPoint())
+        canvas.zoom_request.emit(delta.y(), event.position())
         event.accept()
         return True
 

@@ -48,8 +48,9 @@
 
 ### 职责
 
-普通滚轮 = 以光标为中心缩放（等价 Ctrl+滚轮）。Alt+滚轮微调选中矩形、Shift+滚轮拖动
-对比分割线这两个上游手势保持原样；画笔模式下滚轮仍归画笔半径。
+普通滚轮 = 以光标为中心缩放（等价 Ctrl+滚轮）。Alt+滚轮微调选中矩形、Alt+Shift+滚轮
+拖动对比分割线这两个上游手势保持原样；画笔模式下滚轮仍归画布（Alt+滚轮调
+画笔半径）；`wheel_navigation_mode: traditional` 时普通滚轮交还画布滚动。
 
 ### 代码与体量
 
@@ -75,16 +76,18 @@
 | `Canvas.zoom_request` | direct | 以光标位置发缩放请求 |
 | `Canvas.editing`、`Canvas.selected_shapes` | direct | 判断 Alt+滚轮是否归画布 |
 | `Canvas.enable_wheel_rectangle_editing`、`Canvas.auto_highlight_shape` | direct | 同上 |
-| `Canvas.compare_pixmap` | direct | 判断 Shift+滚轮是否归画布 |
+| `Canvas.compare_pixmap` | direct | 判断 Alt+Shift+滚轮是否归画布 |
 | `Canvas.is_brush_mode` | direct | 画笔模式让出滚轮 |
+| `Canvas.wheel_navigation_mode` | direct | traditional 模式让出普通滚轮 |
 | `Canvas.wheelEvent` | mirrored | `_canvas_owns_wheel` 的分支条件照抄上游分支 |
 | `Shape.shape_type`、`Shape.locked` | direct | 判断选中的是不是可微调的矩形 |
 
 ### 行为级契约（不可机器校验）
 
 - `Canvas.wheelEvent` 里判断「哪些滚轮事件归画布」的分支被镜像到
-  `_canvas_owns_wheel`：上游新增/调整分支时两边必须一起改，否则会出现
-  「某手势既缩放又执行原动作」或「某手势彻底失效」。
+  `_canvas_owns_wheel`（含 `wheel_navigation_mode: traditional` 的普通滚轮滚动）：
+  上游新增/调整分支时两边必须一起改，否则会出现「某手势既缩放又执行原动作」或
+  「某手势彻底失效」。
 - 纯水平滚轮（`angleDelta().y() == 0`）先被过滤器吃掉，避免上游把它当成向下滚轮。
 - 安装是幂等的：重复调用复用同一个 `WheelZoomFilter`，不会叠加第二个过滤器。
 
@@ -97,7 +100,7 @@
 
 - 过滤器装在 `canvas` 上，画布被替换（切换图片不会替换画布，重建窗口会）时必须重装。
 - 事件过滤器只在 `obj is self._canvas` 时生效，子控件上的滚轮不走这里。
-- 缩放请求的坐标是 `event.position().toPoint()`，与上游 Ctrl+滚轮一致。
+- 缩放请求的坐标是 `event.position()`（QPointF），与上游 Ctrl+滚轮一致。
 
 ## ensure_label_file
 
@@ -2037,7 +2040,7 @@ offscreen 下 skip）。口径：目录内全部 `*.py`、排除 `__pycache__`�
 |---|---|---|
 | `LabelingWidget.menus` | direct | 运行时把「预览工具」动作追加进 Tool 菜单（无静态菜单挂载点） |
 | `anylabeling/views/labeling/utils/qt.py` 的 `new_action` | direct | 构造菜单动作 |
-| `anylabeling/views/labeling/utils/qt.py` 的 `new_icon_path` | direct | 取菜单动作图标（资源 `anylabeling/resources/images/image.svg`） |
+| `anylabeling/views/labeling/utils/qt.py` 的 `new_icon_path` | direct | 取菜单动作图标（`anylabeling/resources/images/toolbar/image.svg`，qrc alias images/image.svg） |
 
 上游把 `LabelingWidget.menus` 改名、或 `new_action` / `new_icon_path` 换名或换签名时，
 契约自检立刻报 FAIL；菜单出错只影响入口，预览与挑选的文件层不受影响。

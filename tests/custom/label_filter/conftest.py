@@ -307,6 +307,7 @@ def lf_widget(qapp):
                 close_compare_view=Mock(),
             ),
             async_exif_scanner=SimpleNamespace(start_scan=Mock()),
+            update_browse_actions=Mock(),
             may_continue=Mock(return_value=True),
             toggle_actions=Mock(),
             statusBar=Mock(return_value=status_bar),
@@ -318,6 +319,7 @@ def lf_widget(qapp):
         _bind(widget, "_create_file_list_item")
         _bind(widget, "_label_file_checked")
         _bind(widget, "_set_file_item_checked")
+        _bind(widget, "_annotation_checked_text")
         widget.open_next_image = Mock()
         created.append(widget)
         return widget

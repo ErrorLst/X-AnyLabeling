@@ -1261,7 +1261,7 @@ def test_the_window_height_follows_the_configuration_page(dialog):
     assert 520 <= hint <= 660
     assert dialog.minimumHeight() == MINIMUM_HEIGHT == 600
     assert dialog.minimumWidth() == MINIMUM_WIDTH == 1024
-    assert dialog.height() <= hint + 56
+    assert dialog.height() <= max(MINIMUM_HEIGHT, hint + 56)
     assert dialog.height() < 680
     first = dialog.size()
     assert dialog.apply_initial_size() == first

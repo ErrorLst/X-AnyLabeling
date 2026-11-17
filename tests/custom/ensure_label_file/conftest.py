@@ -8,7 +8,8 @@ recoverable.
 
 Two kinds of widget are built here. Most tests use a fake widget built
 from the real widget methods (save_labels, _annotation_checked,
-_set_file_item_checked, get_label_file, has_label_file), so the code
+_relation_data_for_shapes, _set_file_item_checked, get_label_file,
+has_label_file), so the code
 under test reads the same state the real widget exposes. Only the test
 that has to show where the wrapper is installed builds a real
 LabelingWidget, because the constructor is the mount point; see
@@ -252,7 +253,7 @@ def make_widget(qapp):
             flag_widget=flag_widget,
             file_list_widget=file_list_widget,
             actions=(
-                SimpleNamespace(delete_file=Mock())
+                SimpleNamespace(delete_file=Mock(), save=Mock())
                 if actions is None
                 else actions
             ),
@@ -263,6 +264,7 @@ def make_widget(qapp):
         for name in (
             "save_labels",
             "_annotation_checked",
+            "_relation_data_for_shapes",
             "_set_file_item_checked",
             "get_label_file",
             "has_label_file",

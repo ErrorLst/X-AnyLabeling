@@ -3,8 +3,9 @@
 The filter is exercised through the full event chain
 (``QApplication.sendEvent`` on a real ``Canvas``), so the assertions cover
 what the canvas receives: the same ``zoom_request`` payload as Ctrl+wheel,
-no ``scroll_request`` at all, and the wheel gestures the canvas owns (brush
-radius, rectangle micro adjustment, compare split) left alone.
+no ``scroll_request`` at all, the wheel gestures the canvas owns (brush
+radius, rectangle micro adjustment, Alt+Shift compare split) left alone,
+and the traditional navigation mode scrolling like the bare canvas.
 """
 
 from types import SimpleNamespace
@@ -24,7 +25,7 @@ WHEEL_NOTCH = 120
 
 CURSOR = (50.0, 60.0)
 RECTANGLE = (20.0, 20.0, 80.0, 80.0)
-ZOOM_PAYLOAD = (WHEEL_NOTCH, QtCore.QPoint(50, 60))
+ZOOM_PAYLOAD = (WHEEL_NOTCH, QtCore.QPointF(50, 60))
 
 
 def _install(canvas):
@@ -118,7 +119,7 @@ def test_horizontal_wheel_does_not_zoom(canvas, send_wheel):
     assert scrolled == []
 
 
-def test_brush_mode_wheel_resizes_the_brush_only(canvas, send_wheel):
+def test_alt_wheel_in_brush_mode_resizes_the_brush_only(canvas, send_wheel):
     _install(canvas)
     zoomed, scrolled = _record(canvas)
     _select(canvas, _polygon([(10, 10), (50, 10), (50, 50), (10, 50)]))
@@ -126,7 +127,7 @@ def test_brush_mode_wheel_resizes_the_brush_only(canvas, send_wheel):
     assert canvas.is_brush_mode is True
     radius = canvas.brush_radius
 
-    send_wheel(canvas)
+    send_wheel(canvas, modifiers=QtCore.Qt.KeyboardModifier.AltModifier)
 
     assert canvas.brush_radius == radius + 1
     assert zoomed == []
@@ -184,7 +185,7 @@ def test_shift_wheel_without_compare_pixmap_zooms(canvas, send_wheel):
     assert scrolled == []
 
 
-def test_shift_wheel_keeps_moving_the_compare_split(canvas, send_wheel):
+def test_alt_shift_wheel_keeps_moving_the_compare_split(canvas, send_wheel):
     _install(canvas)
     zoomed, _scrolled = _record(canvas)
     canvas.compare_pixmap = QtGui.QPixmap(10, 10)
@@ -192,7 +193,13 @@ def test_shift_wheel_keeps_moving_the_compare_split(canvas, send_wheel):
     splits = []
     canvas.split_position_changed.connect(splits.append)
 
-    send_wheel(canvas, modifiers=QtCore.Qt.KeyboardModifier.ShiftModifier)
+    send_wheel(
+        canvas,
+        modifiers=(
+            QtCore.Qt.KeyboardModifier.AltModifier
+            | QtCore.Qt.KeyboardModifier.ShiftModifier
+        ),
+    )
 
     assert canvas.split_position == pytest.approx(0.52)
     assert splits == [canvas.split_position]
@@ -272,7 +279,7 @@ def test_alt_horizontal_wheel_leaves_the_rectangle_alone(
     assert scrolled == []
 
 
-def test_shift_horizontal_wheel_leaves_the_compare_split_alone(
+def test_alt_shift_horizontal_wheel_leaves_the_compare_split_alone(
     canvas, send_wheel
 ):
     # The compare split moves by -0.02 on a non positive vertical delta,
@@ -288,13 +295,32 @@ def test_shift_horizontal_wheel_leaves_the_compare_split_alone(
     send_wheel(
         canvas,
         delta=(WHEEL_NOTCH, 0),
-        modifiers=QtCore.Qt.KeyboardModifier.ShiftModifier,
+        modifiers=(
+            QtCore.Qt.KeyboardModifier.AltModifier
+            | QtCore.Qt.KeyboardModifier.ShiftModifier
+        ),
     )
 
     assert canvas.split_position == pytest.approx(before)
     assert splits == []
     assert zoomed == []
     assert scrolled == []
+
+
+def test_traditional_navigation_scrolls_instead_of_zooming(
+    make_canvas, send_wheel
+):
+    canvas = make_canvas(wheel_navigation_mode="traditional")
+    _install(canvas)
+    zoomed, scrolled = _record(canvas)
+
+    send_wheel(canvas, position=CURSOR)
+
+    assert zoomed == []
+    assert scrolled == [
+        (0, QtCore.Qt.Orientation.Horizontal, 0),
+        (WHEEL_NOTCH, QtCore.Qt.Orientation.Vertical, 0),
+    ]
 
 
 def test_install_wheel_zoom_is_idempotent(canvas):

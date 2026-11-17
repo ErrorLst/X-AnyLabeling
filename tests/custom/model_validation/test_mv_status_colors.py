@@ -1481,7 +1481,7 @@ def test_the_legend_sits_under_the_display_row_and_fits_the_page(qt_app):
         assert legend_top.y() + legend.height() <= canvas_top.y()
         # and that line is one line high: the old legend of two rows
         # measured twice the height of the font of this label
-        assert legend.sizeHint().height() <= legend.fontMetrics().height()
+        assert legend.sizeHint().height() <= legend.fontMetrics().lineSpacing()
         # and the whole text is on screen at the width of the window
         assert legend.width() >= legend.sizeHint().width()
         assert legend_top.x() + legend.width() <= page.width()

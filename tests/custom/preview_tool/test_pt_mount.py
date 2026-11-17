@@ -192,13 +192,16 @@ class TestIcon:
             installer.ACTION_ICON, installer.ACTION_ICON_EXT
         ) == ":/images/images/" + name
         assert osp.isfile(
-            osp.join(_root(), "resources", "images", name)
+            osp.join(_root(), "resources", "images", "toolbar", name)
         )
         with open(
             osp.join(_root(), "resources", "resources.qrc"),
             encoding="utf-8",
         ) as handle:
-            assert "<file>images/%s</file>" % name in handle.read()
+            assert (
+                '<file alias="images/%s">images/toolbar/%s</file>'
+                % (name, name)
+            ) in handle.read()
 
     def test_icon_is_set_on_the_action(self, qapp):
         menu = _menu()
