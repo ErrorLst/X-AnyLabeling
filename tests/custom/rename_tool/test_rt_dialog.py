@@ -1,8 +1,10 @@
 """Tests of the rename dialog: display, drops, backup then rename."""
 
 import os
+import stat
 from types import SimpleNamespace
 
+import pytest
 from PyQt6 import QtCore, QtWidgets
 
 from anylabeling.custom.rename_tool import dialog as rt_dialog
@@ -16,6 +18,12 @@ from conftest import (
     write_image,
     write_json,
     zip_doc,
+)
+
+
+ROOT_SKIP = pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root ignores the write bit",
 )
 
 
@@ -599,6 +607,17 @@ class TestExecute:
         assert (
             "共 7 个文件：改名 4、保持原名 2、原样镜像 1、忽略 0" in lines
         )
+
+    @ROOT_SKIP
+    def test_read_only_json_is_reported(self, rt_parent, monkeypatch):
+        _parent, data = rt_parent
+        _dataset(data)
+        os.chmod(os.path.join(data, "a.json"), stat.S_IREAD)
+        _capture(monkeypatch, "information")
+        dialog = _dialog(data)
+        dialog.execute()
+        lines = _lines(dialog)
+        assert "已清除 1 个文件的只读属性：person_2.json" in lines
 
     def test_summary_counts_ignored_files(self, rt_parent, monkeypatch):
         """The four buckets of the closing line add up to its total."""

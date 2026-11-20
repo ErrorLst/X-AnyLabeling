@@ -1335,7 +1335,8 @@ json 名单 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不
   删除阶段只更新进度条与状态栏（不逐条打印）。结束打印「已备份：<zip 绝对路径>」、
   （有可删项时）「已删除 N 个无图 json（备份 zip 中留有存档，可恢复）」与（有跳过
   时）「跳过 D 个无图 json：名字（原因）…」、「已重命名：N 个文件（源目录内直接
-  改名）」与「共 N 个文件：改名 X、保持原名 Y、原样镜像 Z、忽略 K」，四个桶互斥且
+  改名）」、「已清除 N 个文件的只读属性：名字…」（只在本次真的清过位时打印）与
+  「共 N 个文件：改名 X、保持原名 Y、原样镜像 Z、忽略 K」，四个桶互斥且
   加起来就是顶层文件总数（忽略桶按执行前的计划口径，删除行单独报告动作）；状态栏
   同步备份路径；成功弹窗给备份路径 + 改名数量（有删除时再加删除数量）。失败**不
   追加成功行**，追加「重命名失败：<原因>」与（有则）「半成品已保留：<path>.part」；
@@ -1349,15 +1350,20 @@ json 名单 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不
   mirrored 文件、ignored json 完全不动。实现是**两阶段暂存**：先把每个要改名的源
   文件改到 `.xal-rename-<n><ext>` 私有暂存名，再把图片改成目标名，再改
   json 内容并改成目标名，因此「目标名等于另一项的源名」（交换 / 环）也不会互相
-  覆盖；目标已存在时 `raise RenameError` 拒绝覆盖。任一步失败会尝试
+  覆盖；目标已存在时 `raise RenameError` 拒绝覆盖。写 json 前先清掉只读保护
+  （Windows 只读属性 / POSIX 缺 owner 写位）：只读文件能改名，但
+  `open(..., "wb")` 会 `PermissionError`（errno 13），所以先清位再写、**不还原**，
+  被清的目标名进返回 dict 的 `read_only_cleared`。任一步失败会尝试
   **尽力回滚**（逆序移回、写回 json 原始字节），错误信息带「已回滚」或「回滚不
-  完整：…」；备份 zip 是最终兜底。`check_entry_names` 在动任何文件前再跑
+  完整：…」，有清过位时再接一句「已清除只读属性：N 个文件（…）」；备份 zip
+  是最终兜底。`check_entry_names` 在动任何文件前再跑
   一次，目录在解析后新增/删除文件会被拒绝。`progress(done, total, source,
   target)` 每个改名文件回调一次，终止回调
   `progress(total, total, "Done", "")`；没有待改名项时不回调。返回 dict
   含 `renamed`（改名的文件数）/ `renamed_items` /
   `kept`（保持原名的图片+json 数，不含 mirrored）/ `mirrored` /
-  `ignored` / `moves`。注意：`apply_renames` 本身仍不碰 ignored json；
+  `ignored` / `moves` / `read_only_cleared`（本次清掉只读属性的 json 目标名
+  列表）。注意：`apply_renames` 本身仍不碰 ignored json；
   无图 json 的删除由 dialog 在它之前调用 R13，`ignored` 计数仍是执行前计划的
   `len(plan.ignored)`。
 - **R13 无图 json 自动清理**：真正的运行（主按钮可点）顺序固定为备份 → 删除无图

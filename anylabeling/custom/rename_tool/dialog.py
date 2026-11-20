@@ -106,6 +106,7 @@ DONE_RENAME_FORMAT = "已重命名：%d 个文件（源目录内直接改名）"
 DONE_SUMMARY_FORMAT = (
     "共 %d 个文件：改名 %d、保持原名 %d、原样镜像 %d、忽略 %d"
 )
+DONE_READONLY_FORMAT = "已清除 %d 个文件的只读属性：%s"
 FAIL_FORMAT = "重命名失败：%s"
 FAIL_PART_FORMAT = "半成品已保留：%s"
 FAIL_BACKUP_FORMAT = "已备份：%s（可从该 zip 恢复源目录）"
@@ -829,7 +830,8 @@ class RenameDialog(QtWidgets.QDialog):
         when they already happened - the backup and the orphan json
         deletion, because both are the way back. A successful run
         prints the backup path, the deletion and its skipped files, the
-        rename count and the four bucket summary.
+        rename count, the files it had to make writable and the four
+        bucket summary.
         """
 
         if error is not None:
@@ -855,6 +857,12 @@ class RenameDialog(QtWidgets.QDialog):
         self._append_line(DONE_BACKUP_FORMAT % backup_path)
         self._append_delete_lines(plan, deleted)
         self._append_line(DONE_RENAME_FORMAT % renamed)
+        cleared = result.get("read_only_cleared") or []
+        if cleared:
+            self._append_line(
+                DONE_READONLY_FORMAT
+                % (len(cleared), "、".join(cleared))
+            )
         summary = DONE_SUMMARY_FORMAT % (
             files,
             renamed,

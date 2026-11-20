@@ -18,8 +18,10 @@ computes the name each pair should carry. Execution is three steps:
    so its imagePath names the new image file. Every source file is first
    moved to a private staging name, then to its target, which keeps a
    target free even when it equals the source name of another item. A
-   failure triggers a best effort rollback of the moves made so far; the
-   backup from step 1 stays the final safety net.
+   write protected json is made writable before it is rewritten and
+   stays writable afterwards; the run reports those files. A failure
+   triggers a best effort rollback of the moves made so far; the backup
+   from step 1 stays the final safety net.
 
 Naming rules:
 
@@ -64,6 +66,7 @@ import os
 import os.path as osp
 import posixpath
 import re
+import stat
 import zipfile
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
@@ -802,6 +805,30 @@ def _write_bytes(path: str, payload: bytes) -> None:
         handle.write(payload)
 
 
+def _clear_read_only(path: str) -> bool:
+    """Clear the write protection of one file, if it has any.
+
+    Windows expresses the protection with the read-only attribute and
+    POSIX with the owner write bit; both refuse the write a json
+    rewrite needs, while a rename succeeds anyway. Clears the bit only,
+    every other attribute stays. Returns True when a bit was cleared,
+    False when the file was writable already.
+    """
+
+    if os.access(path, os.W_OK):
+        return False
+    try:
+        if os.name == "nt":
+            os.chmod(path, stat.S_IWRITE)
+        else:
+            os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR)
+    except OSError as error:
+        raise RenameError(
+            "清除只读属性失败：%s（%s）" % (path, error)
+        )
+    return True
+
+
 def _allocate_staging(
     directory: str, name: str, used: set, counter: int
 ) -> Tuple[str, int]:
@@ -959,8 +986,14 @@ def apply_renames(
     Every source file first goes to a private staging name, then the
     images go to their target names, then the jsons are rewritten and
     moved to theirs. The staging step keeps a target free even when it
-    equals the source name of another item (a swap or a cycle). A
-    failure triggers a best effort rollback and raises RenameError; the
+    equals the source name of another item (a swap or a cycle). A json
+    that is write protected - the Windows read-only attribute, a POSIX
+    file without the owner write bit - is made writable right before
+    its rewrite: the rename of such a file works anyway, the write does
+    not and raises PermissionError. The protection is not restored, the
+    target names of the cleared files are returned as
+    read_only_cleared. A failure triggers a best effort rollback and
+    raises RenameError, whose message names the cleared files; the
     backup written by write_backup is the final safety net.
 
     progress(done, total, source_name, target_name) is called once per
@@ -978,6 +1011,7 @@ def apply_renames(
     items = plan.valid_items()
     moves: List[Tuple[str, str]] = []
     restore: List[Tuple[str, bytes]] = []
+    cleared: List[Tuple[str, str]] = []
 
     def _move(source: str, target: str) -> None:
         _rename_file(source, target)
@@ -1016,6 +1050,10 @@ def apply_renames(
             restore.append(
                 (osp.join(directory, item.json_name), payload)
             )
+            if _clear_read_only(json_staging):
+                cleared.append(
+                    (item.json_name, item.target_json_name())
+                )
             _write_bytes(
                 json_staging,
                 json_with_image_path(
@@ -1034,8 +1072,15 @@ def apply_renames(
             progress(total, total, "Done", "")
     except Exception as error:  # noqa: BLE001
         rollback = _rollback(moves, restore)
+        note = ""
+        if cleared:
+            note = "；已清除只读属性：%d 个文件（%s）" % (
+                len(cleared),
+                "、".join(name for name, _target in cleared),
+            )
         raise RenameError(
-            "%s：%s%s" % (type(error).__name__, error, rollback)
+            "%s：%s%s%s"
+            % (type(error).__name__, error, rollback, note)
         )
     renamed = 2 * len(items)
     entries: List[Tuple[str, str]] = []
@@ -1050,6 +1095,9 @@ def apply_renames(
         "mirrored": len(plan.mirrored),
         "ignored": len(plan.ignored),
         "moves": entries,
+        "read_only_cleared": [
+            target for _source, target in cleared
+        ],
     }
 
 

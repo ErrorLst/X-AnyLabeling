@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import stat
 
 import pytest
 
@@ -57,6 +58,12 @@ def _content(root):
             hashlib.sha256(payload).hexdigest(),
         )
     return result
+
+
+ROOT_SKIP = pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root ignores the write bit",
+)
 
 
 def _fail_on_call(monkeypatch, number):
@@ -351,6 +358,55 @@ class TestRollback:
         with pytest.raises(core.RenameError) as info:
             core.apply_renames(_plan(rt_dataset))
         assert "OSError" in str(info.value)
+
+
+@ROOT_SKIP
+class TestReadOnly:
+    """A write protected json is made writable before the rewrite.
+
+    A read-only file can be renamed on Windows, but open(path, "wb")
+    fails with PermissionError (errno 13); the run clears the bit, keeps
+    it cleared and reports the target names.
+    """
+
+    def test_read_only_json_is_rewritten(self, rt_dataset):
+        make_pair(rt_dataset, "a", "person")
+        os.chmod(os.path.join(rt_dataset, "a.json"), stat.S_IREAD)
+        result = core.apply_renames(_plan(rt_dataset))
+        assert _listing(rt_dataset) == ["person_1.jpg", "person_1.json"]
+        assert result["read_only_cleared"] == ["person_1.json"]
+        doc = read_json_file(rt_dataset, "person_1.json")
+        assert doc["imagePath"] == "person_1.jpg"
+        assert os.access(
+            os.path.join(rt_dataset, "person_1.json"), os.W_OK
+        )
+
+    def test_writable_json_is_not_recorded(self, rt_dataset):
+        make_pair(rt_dataset, "a", "person")
+        result = core.apply_renames(_plan(rt_dataset))
+        assert result["read_only_cleared"] == []
+
+    def test_read_only_image_is_only_renamed(self, rt_dataset):
+        make_pair(rt_dataset, "a", "person")
+        os.chmod(os.path.join(rt_dataset, "a.jpg"), stat.S_IREAD)
+        result = core.apply_renames(_plan(rt_dataset))
+        assert result["read_only_cleared"] == []
+        assert _listing(rt_dataset) == ["person_1.jpg", "person_1.json"]
+
+    def test_rollback_writes_a_read_only_json_back(
+        self, rt_dataset, monkeypatch
+    ):
+        make_pair(rt_dataset, "a", "person")
+        os.chmod(os.path.join(rt_dataset, "a.json"), stat.S_IREAD)
+        before = _content(rt_dataset)
+        _fail_on_call(monkeypatch, 4)
+        with pytest.raises(core.RenameError) as info:
+            core.apply_renames(_plan(rt_dataset))
+        assert "已回滚" in str(info.value)
+        assert "回滚不完整" not in str(info.value)
+        assert "已清除只读属性：1 个文件（a.json）" in str(info.value)
+        assert _content(rt_dataset) == before
+        assert _staging(rt_dataset) == []
 
 
 class TestCounters:
