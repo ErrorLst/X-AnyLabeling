@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QPushButton,
     QSizePolicy,
+    QTextBrowser,
 )
 from PyQt6.QtCore import Qt, QSize, pyqtSignal, QTimer
 from PyQt6.QtGui import QIcon
@@ -387,13 +388,15 @@ class AboutDialog(QDialog):
             )
             layout.addWidget(web_view)
         else:
-            notes_label = QLabel(update_info.get("release_notes", ""))
-            notes_label.setWordWrap(True)
-            notes_label.setMinimumHeight(350)
-            notes_label.setTextInteractionFlags(
-                Qt.TextInteractionFlag.TextSelectableByMouse
+            notes_view = QTextBrowser()
+            notes_view.setOpenExternalLinks(True)
+            notes_view.setMinimumHeight(350)
+            notes_view.setHtml(
+                convert_markdown_to_html(
+                    update_info.get("release_notes", "")
+                )
             )
-            layout.addWidget(notes_label)
+            layout.addWidget(notes_view)
 
         button_layout = QHBoxLayout()
         button_layout.addStretch()

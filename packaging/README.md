@@ -30,6 +30,25 @@ Windows installers through Inno Setup can still be built with `bash scripts/buil
 
 Build outputs go to `dist/`. PyInstaller specifications are in `packaging/pyinstaller/specs`; platform installers are in `packaging/windows` and `packaging/linux`.
 
+## Qt resource trimming
+
+The Windows PyInstaller specs call `packaging/pyinstaller/qt_resource_filter.py`
+before building the executable. It removes the optional Qt WebEngine
+binaries and resources (including WebEngineCore, WebEngineProcess,
+locales, DevTools and debug packs), plus the Qt Quick/Qml/3D binaries that
+are only used by WebEngine. Normal annotation, video, PPOCR and custom
+tools do not import those modules.
+
+When WebEngine is absent, the About window's update notes fall back to a
+`QTextBrowser` that renders the existing Markdown-to-HTML conversion;
+the chatbot uses widget labels and is unaffected. The spec filter is a
+second line of defence: the build environment may keep
+`PyQt6-WebEngine` installed, but the packaged output still excludes it.
+
+The application's own UI translations are embedded in
+`anylabeling/resources/resources.py`; they are not affected by this
+filter. Trimming the language menu itself is a separate application change.
+
 ## Windows permission markers
 
 A build executed inside a DSH/Windows sandbox can attach two markers to

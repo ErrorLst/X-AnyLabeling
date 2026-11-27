@@ -26,6 +26,9 @@ ROOT_DIR = _resolve_root_dir()
 def _p(*parts):
     return os.path.join(ROOT_DIR, *parts)
 
+sys.path.insert(0, _p('packaging', 'pyinstaller'))
+from qt_resource_filter import filter_qt_toc  # noqa: E402
+
 def _add_conda_dll_search_path():
     conda_library_bin = os.path.join(sys.base_prefix, 'Library', 'bin')
     if not os.path.isdir(conda_library_bin):
@@ -190,6 +193,9 @@ a = Analysis(
     runtime_hooks=[_p('packaging', 'pyinstaller', 'runtime_hooks', 'ort_dll_bootstrap.py')],
     excludes=[],
 )
+a.datas = filter_qt_toc(a.datas, 'data')
+a.binaries = filter_qt_toc(a.binaries, 'binary')
+a.zipfiles = filter_qt_toc(a.zipfiles, 'zip')
 a.binaries = _strip_msvc_runtime_binaries(a.binaries)
 if msvc_runtime_binaries:
     a.binaries += _to_binary_toc_entries(msvc_runtime_binaries)
