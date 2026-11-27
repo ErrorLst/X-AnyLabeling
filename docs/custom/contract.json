@@ -325,31 +325,27 @@
         "anylabeling/app_info.py:@module": ["__preferred_device__"]
       }
     },
-    "background_optimizer": {
-      "summary": "数据集工程：导入完整 LabelMe 数据集，自动导出纯缺陷 YOLO HBB/SEG 图片+txt 混合训练集；导入 ONNX 后只推理背景池，主窗口筛选，DINO 去重并导出下一轮训练集；背景池自动维护。",
-      "code": ["anylabeling/custom/background_optimizer/"],
-      "tests": ["tests/custom/background_optimizer/"],
+    "target_inference": {
+      "summary": "通用目标推理筛选：数据目录 + 文件正则 + ONNX + class.txt + 闭区间阈值 + 分类筛选；推理全部匹配图片，只把达标图片与生成的 LabelMe json 复制到指定目录；源只读。",
+      "code": ["anylabeling/custom/target_inference/"],
+      "tests": ["tests/custom/target_inference/"],
       "enter": [
-        {"module": "anylabeling.custom.background_optimizer", "symbol": "install_background_optimizer"},
-        {"module": "anylabeling.custom.background_optimizer", "symbol": "launch_background_optimizer"},
-        {"module": "anylabeling.custom.background_optimizer.ui.dialog", "symbol": "BackgroundOptimizerDialog"}
+        {"module": "anylabeling.custom.target_inference", "symbol": "install_target_inference"},
+        {"module": "anylabeling.custom.target_inference", "symbol": "launch_target_inference"},
+        {"module": "anylabeling.custom.target_inference.ui.dialog", "symbol": "TargetInferenceDialog"}
       ],
-      "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/background_optimizer -v",
+      "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/target_inference -v",
       "mounts": [
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 50, "anchor": "from anylabeling.custom.background_optimizer import install_background_optimizer", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 3064, "anchor": "install_background_optimizer(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 50, "anchor": "from anylabeling.custom.target_inference import install_target_inference", "matcher": "line", "form": "import", "owner": "<module>"},
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 3064, "anchor": "install_target_inference(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
-        {"target": "widget._background_optimizer_action", "wrapped_by": "install_background_optimizer", "install_site": "anylabeling/custom/background_optimizer/installer.py:50"},
-        {"target": "widget._background_optimizer_dialog", "wrapped_by": "launch_background_optimizer", "install_site": "anylabeling/custom/background_optimizer/launcher.py:19"}
+        {"target": "widget._target_inference_action", "wrapped_by": "install_target_inference", "install_site": "anylabeling/custom/target_inference/installer.py:50"},
+        {"target": "widget._target_inference_dialog", "wrapped_by": "launch_target_inference", "install_site": "anylabeling/custom/target_inference/launcher.py:19"}
       ],
       "upstream": {
-        "anylabeling/views/labeling/label_widget.py:LabelingWidget": ["menus", "filename", "load_file", "dirty", "save_labels"],
-        "anylabeling/views/labeling/utils/qt.py:@module": ["new_action", "new_icon_path"],
-        "anylabeling/services/auto_labeling/engines/__init__.py:@module": ["OnnxBaseModel"],
-        "anylabeling/services/auto_labeling/__base__/yolo.py:YOLO": [],
-        "anylabeling/app_info.py:@module": ["__preferred_device__"],
-        "anylabeling/views/labeling/utils/opencv.py:@module": ["qt_img_to_rgb_cv_img"]
+        "anylabeling/views/labeling/label_widget.py:LabelingWidget": ["menus"],
+        "anylabeling/views/labeling/utils/qt.py:@module": ["new_action", "new_icon_path"]
       }
     }
   }

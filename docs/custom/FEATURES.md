@@ -35,7 +35,7 @@
 | filter_tool | Tool 菜单「滤镜工具」：像素值过滤 / 直方图均衡化 / 高斯滤波 / Sobel 梯度增强按右侧列表顺序叠加，左侧并排显示原图与滤镜预览；确认后当前图与之后所有图片自动应用；只改画布显示，不修改原图与标注；可用左侧工具栏「显示原图」或按 H 切换；可把当前滤镜链导出到所选目录下的「原目录名_filtered」并复制边车 json | `anylabeling/custom/filter_tool/` | `tests/custom/filter_tool/` | 1 个（1 行 import + 1 行调用） | 2 |
 | yolo_to_labelme | Tool 菜单「YOLO 转 LabelMe」：把导出的 YOLO 数据集（图片 + 同名 txt，或 images/ + labels/）按 class.txt 还原成图片旁的 labelme json；已有同名 json 默认跳过，可勾选覆盖 | `anylabeling/custom/yolo_to_labelme/` | `tests/custom/yolo_to_labelme/` | 1 个（1 行 import + 1 行调用） | 1 |
 | cluster_analysis | Tool 菜单「聚类分析」：DINOv2 特征数据集数据体检（有目标→逐目标裁剪、无目标→整图），重复/疑似错标/聚类/候选新类 + 报告导出；缩略图右键标记删除（遮罩提示）+ 导出数据 zip（zip 内 valid/ 有效数据、deleted/ 已删除数据）；拆分训练/验证集并导出 YOLO 检测 zip（重复组优先、簇内两边保底、比例上下限严格校验；类别文件必填且支持选择/拖拽，zip 带 data.yaml + class.txt），只读不改数据 | `anylabeling/custom/cluster_analysis/` | `tests/custom/cluster_analysis/` | 1 个（1 行 import + 1 行调用） | 2 |
-| background_optimizer | Tool 菜单「数据集工程」：一个数据集一个工程目录；导入完整 LabelMe 数据集 + class.txt 后自动导出第 0 轮纯缺陷 YOLO HBB/SEG 图片+txt 混合训练集；导入 ONNX 后只推理背景池，用户在 X-AnyLabeling 主窗口查看/编辑筛选，工程解析后 DINO 去重并导出下一轮训练集；背景池由 backgrounds.json 自动维护 | `anylabeling/custom/background_optimizer/` | `tests/custom/background_optimizer/` | 1 个（1 行 import + 1 行调用） | 2 |
+| target_inference | Tool 菜单「目标推理筛选」：数据目录 + 文件正则 + ONNX + class.txt + 阈值 + 分类筛选；推理所有匹配图片，把达标图片与生成的 LabelMe json 输出到指定目录；源只读，可用于缺陷/误报筛查 | `anylabeling/custom/target_inference/` | `tests/custom/target_inference/` | 1 个（1 行 import + 1 行调用） | 2 |
 
 依赖分类的含义（下表每行都标一个）：
 
@@ -2798,106 +2798,107 @@ class.txt 为 a0..b3 共 8 行、顺序与 names 一致；背景图 txt 为空�
 - 模型变体切换后模型状态由主窗口刷新逻辑负责：配置页切换变体后如状态未更新，重新
   打开窗口或点一次"下载/重新下载"前的状态刷新即可（不影响开始分析时的实际校验）。
 
-## background_optimizer
+## target_inference
 
 ### 职责
 
-一个数据集一个工程目录。首次选择工程目录，导入完整 LabelMe 数据集 +
-class.txt；工程复制数据集并自动导出第 0 轮纯缺陷训练集（只含原始带
-标签图片，图片 + 同名 txt 混合目录，YOLO HBB 或 SEG，建工程时选择，
-不做 train/val）。用户外部训练后把 ONNX 导入工程。
+通用目标推理筛选。输入 ONNX 模型、class.txt、数据目录、可选文件正则、
+得分阈值和分类勾选；对数据目录中所有匹配正则的图片执行推理（不论有没有
+同名 json），只保留 score >= 阈值（闭区间，含等于）且 label 属于勾选分类的
+预测。只要图片至少有一个达标预测，就把原图和本次生成的同名 LabelMe json
+复制到指定输出目录，所有命中数据平铺在同一层，不再保留子目录。
 
-后续每轮：active model 只推理背景池；为有预测的 pool 图生成 staging
-图片 + 预测 json，用户在 X-AnyLabeling 主窗口查看/编辑（删除误报框、
-保留/编辑真实缺陷框、可新增）；工程解析保存后的 json：删除预测 =
-误报，保留/编辑预测 = 漏标，新增 shape = 漏标。DINOv2 对全误报背景图
-的误报目标裁剪去重，按比例/数量抽背景图；导出下一轮训练集 = 全部
-labeled（原始 + promoted）+ 全部 selected 背景，仍是图片 + 同名 txt
-混合目录，不划分 train/val、不生成 data.yaml。背景池由
-backgrounds.json 自动维护，不需要手动维护背景目录。
-
-不新增数据导入、不限制背景预算、不实现自己的图像编辑器；主窗口是
-唯一编辑入口。源数据集只读，工程可整体移动。
+不再有背景图限制、工程目录、轮次、主窗口审查、DINO 去重、抽样或 zip 导出。
+勾选缺陷类即可做缺陷筛查，勾选误报类即可做背景/误报筛查。
+数据目录、ONNX 模型、分类表和输出目录输入框支持从文件管理器拖入；
+目录框只接受目录，模型/分类框只接受文件。
 
 ### 代码与体量
 
-anylabeling/custom/background_optimizer/（工程、数据、推理、staging、
-审查、DINO、去重、抽取、导出、Qt 页面）；测试
-tests/custom/background_optimizer/。
+anylabeling/custom/target_inference/（14 个 Python 文件，约 1847 行：
+扫描/正则、模型校验、推理、目录输出、单页 Qt 窗口）；测试
+tests/custom/target_inference/（12 个文件，约 1423 行）。
 
 ### 入口符号
 
-- anylabeling.custom.background_optimizer.install_background_optimizer
-- anylabeling.custom.background_optimizer.launch_background_optimizer
-- anylabeling.custom.background_optimizer.ui.dialog.BackgroundOptimizerDialog
+- anylabeling.custom.target_inference.install_target_inference
+- anylabeling.custom.target_inference.launch_target_inference
+- anylabeling.custom.target_inference.ui.dialog.TargetInferenceDialog
 
 ### 挂载点与软挂载
 
-- label_widget.py import：from anylabeling.custom.background_optimizer
-  import install_background_optimizer
-- LabelingWidget.__init__：install_background_optimizer(self)
-- 软挂载：widget._background_optimizer_action（Tool 菜单运行时追加）、
-  widget._background_optimizer_dialog（窗口复用）。
-- 主窗口编辑不走软挂载：工程调用 LabelingWidget.load_file 打开
-  staging 图片，主窗口直接保存 staging 边车 json。
+- label_widget.py import：from anylabeling.custom.target_inference
+  import install_target_inference
+- LabelingWidget.__init__：install_target_inference(self)
+- 软挂载：widget._target_inference_action（Tool 菜单运行时追加）、
+  widget._target_inference_dialog（窗口复用）。
+- 不打开主窗口、不读写 staging，也不依赖 load_file / save_labels。
 
 ### 依赖的上游状态
 
 | 上游 | 分类 | 用途 |
 |---|---|---|
 | LabelingWidget.menus | direct | Tool 菜单项 |
-| LabelingWidget.load_file | direct | 打开 staging 图片 |
-| LabelingWidget.dirty / save_labels | direct | 换图前保存/放弃保护 |
 | qt.new_action / new_icon_path | direct | 菜单 action 与图标 |
-| engines.OnnxBaseModel、yolo.YOLO、app_info.__preferred_device__、opencv.qt_img_to_rgb_cv_img | transitive | ModelRunner 的 ONNX 推理链 |
+| engines.OnnxBaseModel、yolo.YOLO、app_info.__preferred_device__、opencv.qt_img_to_rgb_cv_img | transitive | model_validation.ModelRunner 的 ONNX 推理链 |
 
 ### 复用的自研模块
 
-model_validation.inference.ModelRunner/build_runner_pool/load_image_rgb、
-onnx_meta；cluster_analysis.config/model_store/preprocessing/
-embedder.DinoV2Embedder/analysis.vectors/geometry。
+model_validation.inference.build_runner_pool/ModelRunner 与
+onnx_meta.read_onnx_metadata/validate_meta。不依赖 cluster_analysis、
+DINOv2 或训练集导出。
 
 ### 行为级契约
 
-- 背景 = 无 json 或 shapes 为空；没有背景类别。
-- 数据集至少一张带标签图；所有标签必须在 class.txt；每张带标签图
-  必须有当前任务可转换的 region shape。
-- 第 0 轮训练集只含原始带标签图；之后 = 全部 labeled（原始 +
-  promoted）+ 全部 selected 背景；pool/excluded 不导出。
-- 训练集是图片 + 同名 txt 混合目录，保留原相对路径；不建
-  images/labels/train/val，不生成 data.yaml；图片复制。
-- 背景池状态：pool/selected/promoted/excluded；selected 与 promoted
-  不再推理；未抽中/无预测/待定仍留在 pool。
-- staging 预测 shape 的 description 为
-  background_optimizer:pred:<pred_id>:<score>；主窗口保存后仍保留。
-  只有“有变化”的 staging 才提交：删预测/改 label/改点/新增 shape；
-  没有变化时不自动提交，显式刷新会询问是否把全部预测确认为漏标。
-- promoted 漏标写回 dataset json（保留 flags/tags）；selected 背景
-  保持空 shapes；导出时 promoted 有 txt 行、selected txt 为空文件。
-- 模型导入只接受 ONNX（HBB=detect，SEG=segment）；.pt 拒绝；类别数
-  和 task 必须与工程匹配。
-- 导出/写回/模型导入原子落盘；取消的 .part 移入 dsh-trash，不覆盖
-  已有轮次。project.json / backgrounds.json / rounds/<id>/review.json
-  是工程状态；旧轮次与 staging 不自动删除。
+- 扫描阶段用线程池并发探测图片宽高/EXIF，默认线程数为 max(4, CPU 核数)，
+  上限 8；结果仍按自然排序输出。
+- CPU 推理默认使用 min(8, CPU//2) 个 runner，每个 runner 把
+  intra_op 设为 CPU//workers（1~4），总线程数约等于 CPU 核数；
+  16 核机器即 8 个 runner x 2 个 intra-op 线程。
+- 设备自动选择：onnxruntime 提供 CUDAExecutionProvider 且设备管理器选择
+  GPU 时使用 CUDA，否则用 CPU；GPU 只建 1 个 runner 避免显存重复；
+  CUDA session 创建失败时回退 CPU；实际设备写入运行日志和结果。
+- 路径输入框支持拖拽：数据目录、输出目录只接受目录；ONNX 模型、分类表
+  只接受文件；拖入后与浏览选择走同一套后续联动。
+- 文件过滤：对数据目录内的 POSIX 相对路径执行 re.search；留空为全部；
+  非法正则或零匹配直接报错；匹配区分大小写。
+- 所有匹配图片都推理，不论是否存在同名 json；源 json 不参与判断、不合并。
+- 阈值是闭区间：score >= threshold 保留，等于阈值也保留。
+- 分类筛选：class.txt 类名精确匹配，默认全选，至少一个；未勾选类的高分
+  预测同样丢弃。
+- 图片至少有一个达标预测才输出；输出目录中只有命中图片和同名 json。
+- 输出平铺：所有图片和 json 直接放在输出目录根下；不同子目录的同名图片
+  自动加 _2、_3 后缀，json 与 imagePath 同步改名；不复制源 json、不输出
+  无命中图片、不接受非空输出目录、输出不能在输入目录内部。
+- detect 模型写 rectangle（两个对角点），segment 模型写 polygon；
+  任务从 ONNX 元数据自动识别。
+- class.txt 决定类别名；模型内嵌 names 只告警；类别数必须一致。
+- 模型只接受 .onnx；动态输入、非 detect/segment、类别数不一致、
+  class.txt 为空或重复都阻止运行。
+- 输出先写同级 staging 目录，成功后原子替换；取消/失败不留下最终目录
+  或 staging。
+- 源数据目录只读；不迁移、不删除旧工程数据。
 
 ### 测试
 
-python -m pytest -p no:cacheprovider tests/custom/background_optimizer -v
-（工程导入、HBB/SEG 混合导出、staging 解析、DINO 去重、抽取、模型
-导入校验、UI 冒烟；不依赖真实 ONNX/网络）。
+python -m pytest -p no:cacheprovider tests/custom/target_inference -v
+（文件正则、扫描、阈值/分类过滤、LabelMe 生成、目录输出、模型校验、
+worker/UI；不依赖真实 ONNX 或网络。）
 
 ### 已知坑
 
-- 主窗口保存 staging 后，工程窗口激活或点“刷新”才解析；没有修改
-  时不会自动把所有预测当漏标。
-- 预测标记依赖 Shape.to_dict 保留 description；上游若丢弃该字段，
-  需要改用 label/几何匹配（会退化）。
-- 工程不划分 train/val；训练脚本必须自己处理 split。
-- 背景池有限：不新增数据、不自动退役 selected 背景；池耗尽后工程
-  结束。
-- 数据集、staging、每轮导出都是复制，旧轮次不自动清理。
-- 背景图 EXIF 旋转会被 excluded；带标签图旋转需训练侧处理。
-- 只导入 ONNX；训练产物是 .pt 时需先导出 ONNX。
+- 只支持固定输入导出的 ONNX；dynamic 导出会在校验或构建 runner 时报错。
+- GPU 推理需要安装 onnxruntime-gpu 与匹配的 CUDA 运行库；CPU 版
+  onnxruntime 不会检测到 CUDA，始终走 CPU。
+- CPU 默认按核数并行，8 个 runner 会各自持有一份 ONNX session，内存占用
+  明显高于串行；内存紧张的机器可降低并发。
+- 阈值低于 0.25 时，内部把 YOLO 的 conf_thres 临时降到 min(0.25, 阈值)；
+  最终输出仍严格按用户阈值过滤。
+- EXIF 旋转或不可读图片会跳过，避免坐标与模型解码不一致。
+- 同名不同扩展名（a.jpg / a.png）被拒绝，因为两者会共用同一个 json；
+  不同子目录的同名图片则会平铺改名，不会覆盖。
+- 输出目录不能位于输入目录内部；空目录可用，非空目录拒绝。
+- 文件正则匹配相对路径，不是 basename；只需匹配文件名时写 (^|/)name。
 
 ## 变更台账
 

@@ -211,14 +211,34 @@ class ThreadedOnnxSession:
         options.intra_op_num_threads = max(1, int(intra_op_threads))
         options.inter_op_num_threads = max(1, int(inter_op_threads))
         self.sess_opts = options
-        self.providers = ["CPUExecutionProvider"]
-        if str(device_type).lower() == "gpu":
-            self.providers = ["CUDAExecutionProvider"]
-        self.ort_session = ort.InferenceSession(
-            model_path,
-            providers=self.providers,
-            sess_options=options,
+        available = ort.get_available_providers()
+        use_cuda = (
+            str(device_type).lower() == "gpu"
+            and "CUDAExecutionProvider" in available
         )
+        providers = (
+            ["CUDAExecutionProvider", "CPUExecutionProvider"]
+            if use_cuda
+            else ["CPUExecutionProvider"]
+        )
+        try:
+            self.ort_session = ort.InferenceSession(
+                model_path,
+                providers=providers,
+                sess_options=options,
+            )
+        except Exception:
+            if not use_cuda:
+                raise
+            use_cuda = False
+            providers = ["CPUExecutionProvider"]
+            self.ort_session = ort.InferenceSession(
+                model_path,
+                providers=providers,
+                sess_options=options,
+            )
+        self.providers = providers
+        self.device_type = "gpu" if use_cuda else "cpu"
         self.model_path = model_path
 
     def get_ort_inference(
@@ -455,6 +475,9 @@ class ModelRunner:
             "classes_count_match": bool(self.info["classes_count_match"]),
             "classes_name_diff": truncate_diff(self.name_diff),
             "warnings": list(self._warnings),
+            "device": str(
+                getattr(self.model.net, "device_type", "cpu")
+            ),
         }
 
 
