@@ -36,6 +36,7 @@
 | yolo_to_labelme | Tool 菜单「YOLO 转 LabelMe」：把导出的 YOLO 数据集（图片 + 同名 txt，或 images/ + labels/）按 class.txt 还原成图片旁的 labelme json；已有同名 json 默认跳过，可勾选覆盖 | `anylabeling/custom/yolo_to_labelme/` | `tests/custom/yolo_to_labelme/` | 1 个（1 行 import + 1 行调用） | 1 |
 | cluster_analysis | Tool 菜单「聚类分析」：DINOv2 特征数据集数据体检（有目标→逐目标裁剪、无目标→整图），重复/疑似错标/聚类/候选新类 + 报告导出；缩略图右键标记删除（遮罩提示）+ 导出数据 zip（zip 内 valid/ 有效数据、deleted/ 已删除数据）；拆分训练/验证集并导出 YOLO 检测 zip（重复组优先、簇内两边保底、比例上下限严格校验；类别文件必填且支持选择/拖拽，zip 带 data.yaml + class.txt），只读不改数据 | `anylabeling/custom/cluster_analysis/` | `tests/custom/cluster_analysis/` | 1 个（1 行 import + 1 行调用） | 2 |
 | target_inference | Tool 菜单「目标推理筛选」：数据目录 + 文件正则 + ONNX + class.txt + 阈值 + 分类筛选；推理所有匹配图片，把达标图片与生成的 LabelMe json 输出到指定目录；源只读，可用于缺陷/误报筛查 | `anylabeling/custom/target_inference/` | `tests/custom/target_inference/` | 1 个（1 行 import + 1 行调用） | 2 |
+| file_list_delete | 文件列表右键把图片 + 生效 json 移入 `<temp>/dsh-trash/<时间戳>/`（一次操作一个目录，可恢复），删当前图后自动跳下一张；菜单由上游构造后追加一项 | `anylabeling/custom/file_list_delete/` | `tests/custom/file_list_delete/` | 3 个（import、install 调用、菜单 hook 调用） | 0 |
 
 依赖分类的含义（下表每行都标一个）：
 
@@ -2899,6 +2900,94 @@ worker/UI；不依赖真实 ONNX 或网络。）
   不同子目录的同名图片则会平铺改名，不会覆盖。
 - 输出目录不能位于输入目录内部；空目录可用，非空目录拒绝。
 - 文件正则匹配相对路径，不是 basename；只需匹配文件名时写 (^|/)name。
+
+## file_list_delete
+
+### 职责
+
+文件列表右键菜单在「复制文件名 / 复制文件路径」之后多一项「删除（移入临时目录）」：
+把**右键那一行**的图片与它**生效的标签文件**移进 `<temp>/dsh-trash/<时间戳>/`
+（一次操作一个目录，原名保留、可整目录恢复），然后从列表删掉该行；删除的是画布当前图时
+自动打开下一张（末行则上一张）。不真删任何文件，也不改菜单里原有两项。
+
+### 代码与体量
+
+`anylabeling/custom/file_list_delete/`（3 个文件：`__init__.py` / `core.py` /
+`installer.py`）；测试 `tests/custom/file_list_delete/`（4 个文件：`conftest.py` +
+3 个用例文件，32 例）。
+
+### 入口符号
+
+`anylabeling.custom.file_list_delete.install_file_list_delete`（幂等，控制器挂在
+`widget._file_list_delete_controller`）、
+`anylabeling.custom.file_list_delete.append_delete_action`（菜单 hook，由上游
+`pop_file_list_menu` 调用）、`FileListDeleteController`、`core.move_to_trash`。
+
+### 挂载点（锚点原文，行号见 contract.json）与软挂载
+
+共 3 处，全部在 `anylabeling/views/labeling/label_widget.py`：
+
+1. 模块级 import（4 行括号形式）：`from anylabeling.custom.file_list_delete import (`；
+2. `LabelingWidget.__init__` 里：`install_file_list_delete(self)`；
+3. `LabelingWidget.pop_file_list_menu` 里、`menu.exec` 之前：
+   `append_delete_action(self, menu, item.text())`。
+
+菜单本身仍由上游构造，我们只在 `exec` 前往里追加一项——复刻整份菜单会在上游新增项时
+静默丢失，所以选了这一条挂载点。没有实例级包装，`soft_mounts` 为空。
+
+### 依赖的上游状态
+
+| 上游 | 分类 | 用途 |
+|---|---|---|
+| `LabelingWidget.file_list_widget`、`fn_to_index` | direct | 定位/删除行、重建行号表 |
+| `LabelingWidget.filename`、`get_image_file` | direct | 判断被删的是不是画布当前图 |
+| `LabelingWidget.output_dir` | direct | 标签文件口径（标注目录优先） |
+| `LabelingWidget.get_label_file` | direct | 当前图实际使用的 json（含别名 json） |
+| `LabelingWidget.dirty`、`may_continue` | direct | 当前图有未保存标注时走上游保存/放弃/取消 |
+| `LabelingWidget.reset_state`、`load_file`、`toggle_actions` | direct | 删当前图后的画布复位与跳转 |
+| `LabelingWidget.update_browse_actions` | direct | 只删别的行时刷新行号相关动作 |
+| `LabelingWidget.status`、`queue_event` | direct | 状态栏提示、菜单关闭后再动手 |
+| `LabelingWidget._config`（`keep_prev`） | direct | keep_prev 守卫 |
+| `anylabeling/views/labeling/utils/qt.py:@module`（`new_action`） | direct | 建菜单动作；图标复用 `:/images/images/toolbar/trash.svg` |
+| 开启 `keep_prev` 时拒绝删除 | mirrored | 与上游 `delete_image_file` 同口径：否则被删图的 shapes 会被带到下一张 |
+
+### 行为级契约（不可机器校验）
+
+- 移动顺序：图片先移，图片失败则标签文件不动（不会出现「标签在回收站、图片还在原处」）；
+  图片成功、标签失败 → `partial`，状态栏写「部分失败」并弹一次警告列出两端路径。
+- 标签文件口径与上游一致：默认 `<图片去扩展名>.json`；设置了标注目录时只搬标注目录里的
+  同名 json，图片旁的同名 json 上游从不读，也不搬。
+- 回收站布局：`<temp>/dsh-trash/<%Y%m%d-%H%M%S-%f>/`，一次操作一个目录，重名加 `-1`
+  序号，绝不覆盖。
+- 列表同步：`takeItem` 前后屏蔽列表信号（否则 `itemSelectionChanged` →
+  `file_selection_changed` → `load_file` 会在本功能决定加载谁之前乱跳），随后按剩余行
+  整表重建 `fn_to_index`。
+- 跳转：被删行是当前图才跳；选下一行，末行选上一行；列表删空则 `reset_state` +
+  `toggle_actions(False)`，不自动加载。
+- 守卫顺序：`keep_prev` → 当前图 `dirty` 且 `may_continue()` 拒答 → 任一不通过则
+  一个文件都不动、列表也不动。
+- 右键不改选中行（上游 `FileListWidget.mousePressEvent` 吞掉右键），所以删的永远是右键
+  那一行；路径在菜单构造时就捕获。
+- 动作被点击后不立刻执行：经 `queue_event`（`QTimer.singleShot(0)`）延到 `menu.exec`
+  返回之后，避免在菜单的事件循环里重建列表。
+
+### 测试
+
+`python -m pytest -p no:cacheprovider tests/custom/file_list_delete -v`
+（路径口径、回收站目录与重名、成功/缺图/图片失败/标签失败、菜单追加与触发、
+删非当前行/当前行/末行/唯一行、dirty 取消、keep_prev、别名 json、标注目录 json；
+临时文件全在系统临时目录，结束移入 dsh-trash。）
+
+### 已知坑
+
+- `keep_prev`（保留上一张标注）开启时拒绝删除并提示：否则 `load_file` 的 keep_prev 分支
+  会把被删图的 shapes 带到下一张并标脏（上游 `delete_image_file` 同样拒绝）。
+- 删的是当前图且 `dirty` 时会出现上游的「是否保存标注」三选一；选取消则整次删除放弃。
+- 只删右键那一行；文件列表是 Qt 默认单选，不做多选批量。
+- 只删单行、不重扫目录（大目录快）；行号表整表重建，与 label_filter 的过滤口径一致。
+- 移动失败不退化为删除；跨卷移动由 `shutil.move` 内部复制 + 删源完成。
+- 菜单第 3 项的锚点依赖 `pop_file_list_menu` 里的那一行 hook，上游重写该方法时契约自检
+  会以 mount anchor missing 报出来。
 
 ## 变更台账
 

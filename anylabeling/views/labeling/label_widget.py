@@ -48,6 +48,10 @@ from anylabeling.custom.filter_tool import install_filter_tool
 from anylabeling.custom.yolo_to_labelme import install_yolo_to_labelme
 from anylabeling.custom.cluster_analysis import install_cluster_analysis
 from anylabeling.custom.target_inference import install_target_inference
+from anylabeling.custom.file_list_delete import (
+    append_delete_action,
+    install_file_list_delete,
+)
 
 from ...app_info import (
     __appname__,
@@ -3062,6 +3066,7 @@ class LabelingWidget(LabelDialog):
         install_yolo_to_labelme(self)  # YOLO 转 LabelMe
         install_cluster_analysis(self)  # 聚类分析（DINOv2 数据体检）
         install_target_inference(self)  # 目标推理筛选
+        install_file_list_delete(self)  # 文件列表右键「移入临时目录」
 
         self.set_text_editing(False)
 
@@ -4686,6 +4691,7 @@ class LabelingWidget(LabelDialog):
         copy_path_action = menu.addAction(
             utils.new_icon("copy", "svg"), self.tr("Copy File Path")
         )
+        append_delete_action(self, menu, item.text())  # 自定义：移入临时目录
         action = menu.exec(self.file_list_widget.viewport().mapToGlobal(point))
         if action == copy_name_action:
             self.copy_file_path(osp.basename(item.text()))
