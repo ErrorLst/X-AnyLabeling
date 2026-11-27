@@ -14,7 +14,7 @@ import pytest
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
-from anylabeling.custom.preview_tool import core, list_panel
+from anylabeling.custom.preview_tool import core, list_panel, pick_worker
 from anylabeling.custom.preview_tool import dialog as pt_dialog
 from anylabeling.custom.preview_tool.settings import KEY_PREFIX
 from anylabeling.custom.preview_tool.worker import SourceSnapshot
@@ -527,6 +527,130 @@ def test_pick_all_copies_everything_that_is_left(
     dialog._on_pick_all()
     assert _wait_picked(dialog, {("", "a"), ("", "b")})
     assert sorted(os.listdir(pt_out)) == ["a.jpg", "b.jpg"]
+
+
+# --------------------------------------------------------------- the probe
+
+
+def test_a_running_probe_never_blocks_a_copy(opened, pt_store, pt_dir):
+    settings, _ini = pt_store
+    dialog = opened(settings)
+    _open_entries(dialog, pt_dir, ["a.png"])
+    dialog._detect_job = SimpleNamespace(isRunning=lambda: True)
+    calls = []
+    dialog._start_pick = lambda kind, **kwargs: calls.append(kind)
+    assert dialog._pick_busy() is False
+    dialog._on_toggle_current()
+    assert calls == ["pick"]
+
+
+def test_a_probe_request_while_one_runs_stays_pending(
+    opened, pt_store, pt_dir
+):
+    settings, _ini = pt_store
+    dialog = opened(settings)
+    _open_entries(dialog, pt_dir, ["a.png"])
+    running = SimpleNamespace(isRunning=lambda: True)
+    dialog._detect_job = running
+    dialog._pending_probe = False
+    dialog._start_detect()
+    assert dialog._detect_job is running
+    assert dialog._pending_probe is True
+    assert dialog._debounce_timer.isActive()
+
+
+def test_a_probe_does_not_start_during_a_copy(opened, pt_store, pt_dir):
+    settings, _ini = pt_store
+    dialog = opened(settings)
+    _open_entries(dialog, pt_dir, ["a.png"])
+    dialog._pick_job = SimpleNamespace(isRunning=lambda: True)
+    dialog._start_detect()
+    assert dialog._detect_job is None
+
+
+def test_the_probe_status_line_shows_its_progress(opened, pt_store):
+    settings, _ini = pt_store
+    dialog = opened(settings)
+    dialog._on_probe_progress(5, 10)
+    assert dialog._status.text() == pt_dialog.PROBE_TEXT % (5, 10)
+
+
+def test_the_finished_probe_clears_its_slot(opened, pt_store, pt_dir):
+    settings, _ini = pt_store
+    dialog = opened(settings)
+    job = pick_worker.PickJob(
+        "detect", entries=[], output_dir=pt_dir, parent=dialog
+    )
+    job.job_done.connect(dialog._on_pick_done)
+    dialog._detect_job = job
+    job.job_done.emit("detect", 0, 0)
+    assert dialog._detect_job is None
+
+
+def test_a_stale_probe_leaves_the_running_copy_alone(
+    opened, pt_store, pt_dir
+):
+    settings, _ini = pt_store
+    dialog = opened(settings)
+    job = pick_worker.PickJob(
+        "detect", entries=[], output_dir=pt_dir, parent=dialog
+    )
+    job.job_done.connect(dialog._on_pick_done)
+    dialog._detect_job = None
+    dialog._advance_key = ("", "a")
+    dialog._advance_failed = False
+    job.job_done.emit("detect", 0, 0)
+    assert dialog._advance_key == ("", "a")
+    assert dialog._advance_failed is False
+
+
+def test_close_event_stops_the_probe_too(opened, pt_store):
+    settings, _ini = pt_store
+    dialog = opened(settings)
+    calls = []
+
+    def fake_job(name):
+        """Build a job stand in that records every stop call."""
+
+        return SimpleNamespace(
+            isRunning=lambda: False,
+            requestInterruption=lambda: calls.append(
+                name + "-interrupt"
+            ),
+            cancel=lambda: calls.append(name + "-cancel"),
+            wait=lambda milliseconds: calls.append(
+                (name + "-wait", milliseconds)
+            ),
+        )
+
+    dialog._pick_job = fake_job("pick")
+    dialog._detect_job = fake_job("detect")
+    dialog.show()
+    dialog.close()
+    assert "pick-interrupt" in calls
+    assert "detect-interrupt" in calls
+    assert ("detect-wait", 2000) in calls
+    assert dialog._pick_job is None
+    assert dialog._detect_job is None
+
+
+def test_the_probe_marks_the_rows_of_the_output_folder(
+    opened, pt_store, pt_dir, pt_out
+):
+    settings, _ini = pt_store
+    settings.set_output_dir(pt_out)
+    write_image(pt_dir, "a.jpg")
+    write_image(pt_dir, "b.jpg")
+    write_image(pt_out, "a.jpg")
+    dialog = opened(settings)
+    dialog.set_directory(pt_dir)
+    assert _wait_entries(dialog)
+    _quiet_probe(dialog)
+    dialog._start_detect()
+    assert _wait_picked(dialog, {("", "a")})
+    assert dialog._list.row_text(0) == list_panel.PICK_MARK + "a.jpg"
+    assert dialog._list.row_text(1) == "b.jpg"
+    assert dialog._toggle_btn.text() == pt_dialog.TOGGLE_REMOVE_TEXT
 
 
 # ---------------------------------------------------------------- output

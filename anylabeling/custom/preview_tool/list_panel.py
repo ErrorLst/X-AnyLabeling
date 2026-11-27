@@ -19,19 +19,23 @@ after a copy or a removal walk exactly the order the tree shows.
 from __future__ import annotations
 
 import os
-from typing import Dict, Iterable, List
+from typing import Dict, Iterable, List, Tuple
 
 from PyQt6 import QtCore, QtWidgets
 
 from . import pick_core
 from .viewer import first_directory
 
-__all__ = ["PICK_MARK", "PreviewFileTree"]
+__all__ = ["MARKUP_LIMIT", "PICK_MARK", "PreviewFileTree"]
 
 #: Prefix of a row whose image already exists in the output folder.
 PICK_MARK = "✓  "
 
 MIN_WIDTH = 200
+
+#: How many changed keys still redraw their own rows only. A bigger
+#: change (a new directory, a cleared set) rewrites every row instead.
+MARKUP_LIMIT = 256
 
 #: Item data role of the flat row of a file leaf.
 FILE_ROLE = int(QtCore.Qt.ItemDataRole.UserRole)
@@ -80,6 +84,7 @@ class PreviewFileTree(QtWidgets.QTreeWidget):
         super().__init__(parent)
         self._entries: List = []
         self._items: List[QtWidgets.QTreeWidgetItem] = []
+        self._key_rows: Dict[Tuple[str, str], List[int]] = {}
         self._dir_items: Dict[str, QtWidgets.QTreeWidgetItem] = {}
         self._picked = frozenset()
         self._collapsed = set()
@@ -129,6 +134,7 @@ class PreviewFileTree(QtWidgets.QTreeWidget):
         try:
             self.clear()
             self._items = []
+            self._key_rows = {}
             self._dir_items = {}
             self._root_item = QtWidgets.QTreeWidgetItem(self)
             self._root_item.setText(0, self._root_text())
@@ -173,6 +179,9 @@ class PreviewFileTree(QtWidgets.QTreeWidget):
         item = QtWidgets.QTreeWidgetItem(parent)
         item.setData(0, FILE_ROLE, int(index))
         item.setToolTip(0, str(getattr(entry, "path", "") or ""))
+        key = _as_key(entry)
+        if key is not None:
+            self._key_rows.setdefault(key, []).append(int(index))
         return item
 
     def _dir_item(self, rel_dir: str):
@@ -269,15 +278,38 @@ class PreviewFileTree(QtWidgets.QTreeWidget):
             return ""
 
     def set_picked(self, picked: Iterable) -> None:
-        """Mark the leaves whose (rel_dir, stem) key is picked."""
+        """Mark the leaves whose (rel_dir, stem) key is picked.
+
+        Only the rows of the keys that appeared or disappeared are
+        rewritten, so a probe that lands with the same set writes
+        nothing at all and one copy touches a handful of rows. A tree
+        with a few images still redraws everything past MARKUP_LIMIT
+        changed keys, and a rebuild of the rows does it once anyway.
+        """
 
         keys = set()
         for value in picked or ():
             key = _as_key(value)
             if key is not None:
                 keys.add(key)
+        previous = self._picked
+        if keys == previous:
+            return
+        added = keys - previous
+        removed = previous - keys
         self._picked = frozenset(keys)
-        self._refresh_texts()
+        if len(added) + len(removed) > MARKUP_LIMIT:
+            self._refresh_texts()
+            return
+        for key in added | removed:
+            for row in self._key_rows.get(key, ()):
+                item = self.file_item(row)
+                if item is None:
+                    continue
+                try:
+                    item.setText(0, self._file_text(row))
+                except RuntimeError:
+                    return
 
     def picked(self) -> frozenset:
         """Return the marked (rel_dir, stem) keys."""

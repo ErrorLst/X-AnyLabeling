@@ -259,3 +259,85 @@ class TestRebuild:
             assert panel.directory_item("sub") is not None
         finally:
             panel.deleteLater()
+
+
+class TestIncrementalMarkup:
+    """A marker refresh rewrites the rows whose key changed only."""
+
+    @staticmethod
+    def _rows(count):
+        """Return count synthetic entries of the root directory."""
+
+        return [_entry("img_%02d.jpg" % index) for index in range(count)]
+
+    @staticmethod
+    def _count(panel):
+        """Patch _file_text and return the list of the rewritten rows."""
+
+        rows = []
+        original = panel._file_text
+        panel._file_text = lambda row: (
+            rows.append(row), original(row)
+        )[1]
+        return rows
+
+    def test_an_unchanged_set_writes_nothing(self):
+        panel = _panel([_entry("a.jpg")])
+        try:
+            panel.set_picked({("", "a")})
+            rows = self._count(panel)
+            panel.set_picked({("", "a")})
+            assert rows == []
+            assert panel.row_text(0) == list_panel.PICK_MARK + "a.jpg"
+        finally:
+            panel.deleteLater()
+
+    def test_only_the_changed_row_is_rewritten(self):
+        panel = _panel(self._rows(5))
+        try:
+            rows = self._count(panel)
+            panel.set_picked({("", "img_02")})
+            assert rows == [2]
+            assert panel.row_text(2) == list_panel.PICK_MARK + "img_02.jpg"
+            assert panel.row_text(1) == "img_01.jpg"
+        finally:
+            panel.deleteLater()
+
+    def test_a_removed_key_clears_its_row(self):
+        panel = _panel(self._rows(3))
+        try:
+            panel.set_picked({("", "img_01")})
+            rows = self._count(panel)
+            panel.set_picked(set())
+            assert rows == [1]
+            assert panel.row_text(1) == "img_01.jpg"
+            assert panel.picked() == frozenset()
+        finally:
+            panel.deleteLater()
+
+    def test_both_extensions_of_one_stem_are_rewritten(self):
+        panel = _panel(
+            [_entry("a.jpg"), _entry("a.png"), _entry("b.jpg")]
+        )
+        try:
+            rows = self._count(panel)
+            panel.set_picked({("", "a")})
+            assert sorted(rows) == [0, 1]
+            assert panel.row_text(0) == list_panel.PICK_MARK + "a.jpg"
+            assert panel.row_text(1) == list_panel.PICK_MARK + "a.png"
+            assert panel.row_text(2) == "b.jpg"
+        finally:
+            panel.deleteLater()
+
+    def test_a_change_past_the_limit_rewrites_every_row(self, monkeypatch):
+        monkeypatch.setattr(list_panel, "MARKUP_LIMIT", 1)
+        panel = _panel(self._rows(3))
+        try:
+            rows = self._count(panel)
+            panel.set_picked({("", "img_00"), ("", "img_02")})
+            assert rows == [0, 1, 2]
+            assert panel.row_text(0).startswith(list_panel.PICK_MARK)
+            assert panel.row_text(1) == "img_01.jpg"
+            assert panel.row_text(2).startswith(list_panel.PICK_MARK)
+        finally:
+            panel.deleteLater()

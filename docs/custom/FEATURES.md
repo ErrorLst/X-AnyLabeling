@@ -2007,15 +2007,16 @@ SIGKILL、真实 spawn worker 不抢父进程 marker 的回归、跨天轮转后
 
 ### 代码与体量
 
-`anylabeling/custom/preview_tool/`（13 个文件 5851 行：`dialog.py` 1687 行是窗口与交互，
-`pick_core.py` 660 行是不依赖 Qt 的挑选与移除文件层（`dsh-trash` 的移动、stem 家族匹配、
-探测、输出目录==输入目录的冲突判定），`core.py` 534 行是递归扫描、标注解析与过滤（纯数据
-层，含程序目录与默认输出目录「程序目录下的 picked/」），`viewer.py` 539 行是缩放与平移视图，
-`worker.py` 493 行是递归目录扫描与 QImage 预加载，`settings.py` 444 行是 QSettings 包装，
-`list_panel.py` 405 行是「目录树 + 文件」树控件与 picked 标记，`pick_worker.py` 350 行是
-拷贝、移除与探测线程，`overlay.py` 338 行是标注层与矩形外扩，`category_filter.py` 209 行是
-多选类别菜单，`installer.py` 75 行、`__init__.py` 60 行、`launcher.py` 57 行只做入口与挂载）；
-测试 `tests/custom/preview_tool/`（9 个文件 4851 行，共 311 个用例，其中 1 个图标用例在
+`anylabeling/custom/preview_tool/`（13 个文件 6102 行：`dialog.py` 1835 行是窗口与交互，
+`pick_core.py` 719 行是不依赖 Qt 的挑选与移除文件层（`dsh-trash` 的移动、stem 家族匹配、
+一次列目录的 `output_families` 探测、输出目录==输入目录的冲突判定），`core.py` 534 行是递归
+扫描、标注解析与过滤（纯数据层，含程序目录与默认输出目录「程序目录下的 picked/」），
+`viewer.py` 539 行是缩放与平移视图，`worker.py` 493 行是递归目录扫描与 QImage 预加载，
+`settings.py` 444 行是 QSettings 包装，`list_panel.py` 437 行是「目录树 + 文件」树控件与
+picked 标记（增量重写），`pick_worker.py` 362 行是拷贝、移除与探测线程，`overlay.py` 338 行
+是标注层与矩形外扩，`category_filter.py` 209 行是多选类别菜单，`installer.py` 75 行、
+`__init__.py` 60 行、`launcher.py` 57 行只做入口与挂载）；
+测试 `tests/custom/preview_tool/`（9 个文件 5183 行，共 332 个用例，其中 1 个图标用例在
 offscreen 下 skip）。口径：目录内全部 `*.py`、排除 `__pycache__`，行数取 `wc -l`。
 
 本文件不写行号；入口与内部函数的分工用符号名定位，快照行号以
@@ -2112,15 +2113,26 @@ offscreen 下 skip）。口径：目录内全部 `*.py`、排除 `__pycache__`�
   一律放行。
 - **R15 已挑选标记（探测）**：打开目录后、每次拷贝 / 移除后、输出目录变更后**后台探测**
   输出目录（按 stem 家族命中；输出扁平，跨子目录同名视为同一项），命中的行加对钩
-  前缀；扫描期间到达的探测请求由 250 ms 合并处理，只跑一次。
+  前缀；扫描期间到达的探测请求由 250 ms 合并处理，只跑一次。**一次探测只列一次输出
+  目录**：`pick_core.output_families()` 把「base 本身 + 每个下划线后为纯数字的前缀」收成
+  一个集合，随后逐条 entry 只做集合查询（`a_1`、`a_2` 属于 `a`，`a_1_2` 属于 `a_1`
+  不属于 `a`，边车 json 不算），所以探测是 `O(N+M)`，而不是「每条 entry 一次
+  `os.listdir` + 一次全表扫描」。探测有自己的作业槽（`_detect_job`）并且**不阻塞挑选**
+  （`_pick_busy()` 只看拷贝 / 移除 / 全部拷贝），状态行写「正在更新已挑选标记 done/total」
+  并带真实进度；新一轮挑选会取消旧探测，旧探测迟到的结果按 sender 身份丢弃——既不
+  覆盖新一轮的状态，也不打断它的自动跳转。
 - **R16 持久化**：7 项参数（过滤总开关、得分阈值、尺寸模式、宽阈值、高阈值、拓展像素、
   长按速度）写在 `anylabeling/custom/preview_tool/settings.py` 的键前缀 `KEY_PREFIX`
   之下（即 settings 键名的 custom/preview_tool 前缀），存储用
   `QSettings("anylabeling", "anylabeling")`；**输出目录不持久化**（只在本窗口内存里），
   输入目录也不记录，窗口启动即空。类别勾选**按目录**存储，最多 32 个目录，每目录的键做
   百分号转义成单段。
-- **R17 千张级目录**：扫描 / 标注解析、预加载、拷贝 / 移除 / 探测全部在后台线程；
-  改阈值 / 勾类别**不重新读盘**——过滤是对目录快照做的纯计算。
+- **R17 万张级目录**：扫描 / 标注解析、预加载、拷贝 / 移除 / 探测全部在后台线程；
+  改阈值 / 勾类别**不重新读盘**——过滤是对目录快照做的纯计算。实测（2026-11-24，
+  `.venv` 的 Python 3.14.7）：19997 条 entry 对 5000 个文件的输出目录探测一次，改前
+  **13.1 ms/条（≈261 s）**——每条 entry 都 `sorted(os.listdir)` 一遍输出目录再全表扫一遍；
+  改后 **0.15 s**（一次列目录 + 逐条集合查询，见 R15，约 1700 倍）；单次挑选的标记刷新
+  从 75 ms（20k 行全量重写）降到只重写变动的那几行，集合没变时零重写。
 - **R18 目录树与自动跳转**：左侧是 `QTreeWidget` 的「根目录 + 子目录 + 文件」联合树，
   顶层唯一节点是输入根；目录节点可展开/折叠且**选中目录不换图**，只有选中文件叶子
   才换图；只为「过滤后还有图片」的目录建节点（空目录剪掉、父目录链保留），叶子仍显示
@@ -2137,20 +2149,31 @@ offscreen 下 skip）。口径：目录内全部 `*.py`、排除 `__pycache__`�
 
 `python -m pytest -p no:cacheprovider tests/custom/preview_tool -v`
 （本工作区用虚拟环境里的 `python` 跑；offscreen 由 conftest 设置）
-（需 PyQt6）。目录里实际落地 **311 个用例**（310 passed + 1 skipped）：
+（需 PyQt6）。目录里实际落地 **332 个用例**（Windows 上 330 passed + 1 skipped + 1 个
+平台相关的 `test_normalize_rel_dir` 失败：它按 `os.path.sep + "abs"` 断言「绝对路径」，
+而 `\abs` 在 Windows 上不是绝对路径；与预览工具的改动无关）：
 `test_pt_core.py` 覆盖递归扫描顺序、`rel_dir`、标注解析、三轴过滤与默认输出
 「程序目录下的 picked/」，`test_pt_pick.py` 覆盖扁平输出目录下的拷贝与移入 dsh-trash（含 `xb` 占名、
 重名跳号、stem 家族、跨子目录同名合并、移除家族合并、`output_conflicts` 与不可逆性
-防护），`test_pt_tree.py` 覆盖目录树结构、剪枝、折叠保持与目录节点不发选中信号，
+防护），以及探测的家族规则（`a` / `a_1` / `a_1_2` / `a_b` / `a12` / 边车 json）、
+`detect_picked` 与逐条 `pick_state` 的等价、**一次批量只列一次目录**（回归闸门）与进度回调；
+`test_pt_tree.py` 覆盖目录树结构、剪枝、折叠保持、目录节点不发选中信号与**增量标记**
+（集合不变零重写、只重写变动行、超过 `MARKUP_LIMIT` 回落全量、同 stem 两种扩展名都重写），
 `test_pt_settings.py` 覆盖 7 项默认值、输出目录只在内存与按目录类别键，`test_pt_worker.py` 覆盖递归扫描、
-预加载线程与取消，`test_pt_dialog.py` 与 `test_pt_ui.py` 覆盖窗口（含最小化/最大化
+预加载线程与取消、探测进度到 N/N，`test_pt_dialog.py` 与 `test_pt_ui.py` 覆盖窗口（含最小化/最大化
 flags）、开关按钮、快捷键、状态行、输出==输入守卫、自动跳转（跨目录 / 末尾不循环 /
-失败不跳）、光标锚定缩放与同尺寸换图保留缩放/视图位置（异尺寸重新适配），
+失败不跳）、光标锚定缩放与同尺寸换图保留缩放/视图位置（异尺寸重新适配），以及
+**探测不阻塞挑选**、探测在跑时新请求保持挂起、`PROBE_TEXT` 进度文案、旧探测的迟到结果
+被丢弃、关窗同时收掉两个作业、真实探测给行加对钩，
 `test_pt_mount.py` 覆盖挂载点两行、菜单项幂等安装、每个
 widget 一个窗口、空窗口启动（不读主窗口 last_open_dir）与重开保留最大化/最小化状态。
 
 ### 已知坑
 
+- 探测不要退回「每条 entry 一次 `os.listdir`」：`pick_core.output_families()` 是家族集合的
+  唯一来源，`pick_state(..., families=)` 与 `detect_picked()` 必须同源。20k 条 entry + 5k 个
+  输出文件上这条差别是 0.15 s 与 ≈261 s；`detect_picked` 的 `progress_cb` 与
+  `PickJob._report_progress` 是状态行「正在更新已挑选标记 done/total」的唯一来源。
 - 上游 `shape.py` 的 `score` 可能为 `None`：**不要**写
   `float(shape.get("score"))`；数值上按 0.0 比较、显示成 `-`。
 - 得分轴与尺寸轴是「与」：两根轴由**不同** shape 满足也算通过，调低一根轴的阈值

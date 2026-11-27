@@ -437,6 +437,24 @@ def test_pick_job_detect_reports_the_picked_stems(pt_dir, pt_out):
     assert done == [("detect", 1, 2)]
 
 
+def test_pick_job_detect_reports_its_progress(pt_dir, pt_out):
+    entries = [
+        core.ImageEntry(
+            path=os.path.join(pt_dir, "img_%04d.jpg" % index),
+            name="img_%04d.jpg" % index,
+        )
+        for index in range(600)
+    ]
+    seen = []
+    job = pick_worker.PickJob("detect", entries=entries, output_dir=pt_out)
+    job.progress.connect(lambda done, total: seen.append((done, total)))
+    job.run()
+    assert seen
+    assert seen[-1] == (600, 600)
+    assert all(total == 600 for _done, total in seen)
+    assert len(seen) >= 2
+
+
 def test_pick_job_cancel_stops_before_copying(pt_dir, pt_out):
     source = write_image(pt_dir, "a.jpg")
     output = os.path.join(pt_out, "out")

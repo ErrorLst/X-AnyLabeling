@@ -297,25 +297,37 @@ class PickJob(QtCore.QThread):
         self.job_done.emit("remove", ok, seen)
 
     def _run_detect(self) -> None:
-        """Report the (rel_dir, stem) keys already copied."""
+        """Report the (rel_dir, stem) keys already copied.
 
-        stems = self._detected(self._entries)
+        The window is told how far the probe is, so a folder with tens
+        of thousands of images never leaves the status line at zero.
+        """
+
+        entries = list(self._entries)
+        total = len(entries)
+        stems = self._detected(entries, self._report_progress)
+        self.progress.emit(total, total)
         self.detect_finished.emit(frozenset(stems))
-        self.job_done.emit("detect", len(stems), len(self._entries))
+        self.job_done.emit("detect", len(stems), total)
 
     # ----------------------------------------------------------- helpers
 
-    def _detected(self, entries: Sequence) -> frozenset:
+    def _detected(self, entries: Sequence, progress_cb=None) -> frozenset:
         """Return the copied keys of a list, never raising."""
 
         if not entries:
             return frozenset()
         try:
             return frozenset(pick_core.detect_picked(
-                entries, self._output_dir
+                entries, self._output_dir, progress_cb=progress_cb
             ))
         except Exception:
             return frozenset()
+
+    def _report_progress(self, done: int, total: int) -> None:
+        """Forward the progress of one detection to the window."""
+
+        self.progress.emit(int(done), int(total))
 
     @staticmethod
     def _result(future) -> Tuple[object, str]:

@@ -32,6 +32,7 @@ __all__ = [
     "entry_rel_dir",
     "normalize_rel_dir",
     "output_conflicts",
+    "output_families",
     "output_skip_dirs",
     "pick_all",
     "pick_one",
@@ -52,6 +53,9 @@ PICK_SEQ_START = 1
 
 #: Folder of the temp directory every removed file is moved into.
 TRASH_DIRNAME = "dsh-trash"
+
+#: How many entries a detection reports its progress for.
+DETECT_PROGRESS_STEP = 256
 
 _WINDOWS_SEP = chr(92)
 _MAX_SEQ = 9999
@@ -312,6 +316,38 @@ def _output_names(output_dir) -> List[str]:
         return []
 
 
+def output_families(output_dir) -> FrozenSet[str]:
+    """Return every stem family the output folder may satisfy.
+
+    The folder is read exactly once, and that is what keeps a probe of
+    a list with tens of thousands of images linear: the callers ask
+    this set per entry instead of listing the folder per entry. Only
+    image extensions count, so a side car without its image does not
+    make an image picked. A base name is its own family and also the
+    family of every copy that carries a sequence suffix: a_1 and a_2
+    belong to a, while a_1_2 belongs to a_1 and not to a. The set is
+    exactly the one _matches_stem accepts, so a membership test here
+    is the old scan with the same answer.
+
+    A missing or unreadable folder simply has no family.
+    """
+
+    families = set()
+    for name in _output_names(output_dir):
+        base, ext = os.path.splitext(name)
+        if ext.lower() not in PICK_IMAGE_EXTS:
+            continue
+        families.add(base)
+        index = base.find("_")
+        while index >= 0:
+            tail = base[index + 1:]
+            if tail and tail.isdecimal():
+                families.add(base[:index])
+            index = base.find("_", index + 1)
+    families.discard("")
+    return frozenset(families)
+
+
 @dataclass(frozen=True, slots=True)
 class PickOutcome:
     """Result of copying or removing a single image."""
@@ -344,7 +380,7 @@ class UnpickStemResult:
     error: Optional[str] = None
 
 
-def pick_state(entry, output_dir) -> bool:
+def pick_state(entry, output_dir, families=None) -> bool:
     """Return True when the output folder holds this image already.
 
     The lookup only uses the stem family of the file name, because
@@ -353,18 +389,20 @@ def pick_state(entry, output_dir) -> bool:
     extensions count: a side car without its image does not make an
     image picked. A missing or unreadable output folder simply means
     "not picked", and every copy of the family counts.
+
+    A precomputed output_families() set may be handed over. It is the
+    whole folder in one listing, so a caller that asks for many entries
+    lists the folder once instead of once per entry; the answer is the
+    same as that of the scan this function does on its own.
     """
 
     name = _entry_name(entry)
     if not name:
         return False
     stem = os.path.splitext(name)[0]
-    for file_name in _output_names(output_dir):
-        if os.path.splitext(file_name)[1].lower() not in PICK_IMAGE_EXTS:
-            continue
-        if _matches_stem(os.path.splitext(file_name)[0], stem):
-            return True
-    return False
+    if families is None:
+        families = output_families(output_dir)
+    return stem in families
 
 
 def pick_one(source_path, output_dir) -> PickOutcome:
@@ -613,10 +651,11 @@ def pick_all(entries, output_dir, progress_cb=None, should_stop=None):
     copied = 0
     skipped = 0
     keys: List[Tuple[str, str]] = []
+    families = output_families(output_dir)
     for index, entry in enumerate(items):
         if should_stop is not None and _should_stop(should_stop):
             break
-        if pick_state(entry, output_dir):
+        if pick_state(entry, output_dir, families):
             skipped += 1
         else:
             outcome = pick_one(_entry_path(entry), output_dir)
@@ -647,14 +686,34 @@ def _notify(progress_cb, done: int, total: int) -> None:
         return
 
 
-def detect_picked(entries, output_dir) -> FrozenSet[Tuple[str, str]]:
-    """Return the (rel_dir, stem) keys of the entries already copied."""
+def detect_picked(
+    entries, output_dir, progress_cb=None
+) -> FrozenSet[Tuple[str, str]]:
+    """Return the (rel_dir, stem) keys of the entries already copied.
 
+    The output folder is listed exactly once for the whole batch, so a
+    probe over a list with tens of thousands of images stays linear
+    instead of listing the folder once per entry. The progress callback
+    is asked for every DETECT_PROGRESS_STEP entries and once at the end
+    with the final total; a broken callback is ignored.
+    """
+
+    items = list(entries or ())
+    total = len(items)
+    if not total:
+        return frozenset()
+    try:
+        families = output_families(output_dir)
+    except (OSError, TypeError, ValueError):
+        return frozenset()
     keys = set()
-    for entry in entries or ():
+    for index, entry in enumerate(items, 1):
         try:
-            if pick_state(entry, output_dir):
+            name = _entry_name(entry)
+            if name and os.path.splitext(name)[0] in families:
                 keys.add(entry_key(entry))
         except (OSError, TypeError, ValueError):
             continue
+        if index % DETECT_PROGRESS_STEP == 0 or index == total:
+            _notify(progress_cb, index, total)
     return frozenset(keys)

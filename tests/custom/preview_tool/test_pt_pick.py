@@ -432,6 +432,120 @@ class TestDetectPicked:
     def test_empty_input(self, pt_out):
         assert pick.detect_picked([], pt_out) == frozenset()
 
+    def test_the_answer_matches_pick_state(self, pt_dir, pt_out):
+        names = [
+            "a.jpg",
+            "a_1.jpg",
+            "a_1_2.jpg",
+            "a_1_2_3.jpg",
+            "a_b.jpg",
+            "a12.jpg",
+            "b.jpg",
+            "c.jpg",
+        ]
+        entries = [_entry(os.path.join(pt_dir, name)) for name in names]
+        for name in ("a_1.jpg", "a_1_2.png", "a_b.jpg", "a12.jpg"):
+            write_image(pt_out, name)
+        expected = frozenset(
+            pick.entry_key(entry)
+            for entry in entries
+            if pick.pick_state(entry, pt_out)
+        )
+        assert pick.detect_picked(entries, pt_out) == expected
+        assert expected == frozenset(
+            ("", stem)
+            for stem in ("a", "a_1", "a_1_2", "a_b", "a12")
+        )
+
+    def test_the_folder_is_listed_once_per_batch(
+        self, pt_dir, pt_out, monkeypatch
+    ):
+        entries = [
+            _entry(os.path.join(pt_dir, "img_%03d.jpg" % index))
+            for index in range(40)
+        ]
+        write_image(pt_out, "img_007.jpg")
+        seen = []
+        real = pick._output_names
+        monkeypatch.setattr(
+            pick,
+            "_output_names",
+            lambda directory: (seen.append(directory), real(directory))[1],
+        )
+        assert pick.detect_picked(entries, pt_out) == frozenset(
+            {("", "img_007")}
+        )
+        assert seen == [pt_out]
+
+    def test_progress_reaches_the_total(self, pt_dir, pt_out):
+        entries = [
+            _entry(os.path.join(pt_dir, "img_%04d.jpg" % index))
+            for index in range(600)
+        ]
+        seen = []
+        pick.detect_picked(
+            entries,
+            pt_out,
+            progress_cb=lambda done, total: seen.append((done, total)),
+        )
+        assert seen
+        assert seen[-1] == (600, 600)
+        assert all(total == 600 for _done, total in seen)
+        assert [done for done, _total in seen] == sorted(
+            done for done, _total in seen
+        )
+
+    def test_an_empty_batch_reports_no_progress(self, pt_out):
+        seen = []
+        pick.detect_picked(
+            [],
+            pt_out,
+            progress_cb=lambda done, total: seen.append((done, total)),
+        )
+        assert seen == []
+
+
+class TestOutputFamilies:
+    """The stem families of the output folder, read in one listing."""
+
+    def test_the_rule_of_the_sequence_suffix(self, pt_out):
+        for name in (
+            "a.jpg",
+            "a_1.jpg",
+            "a_1_2.jpg",
+            "a_b.jpg",
+            "a12.jpg",
+            "_1.png",
+        ):
+            write_image(pt_out, name)
+        write_json(pt_out, "note.json")
+        assert pick.output_families(pt_out) == frozenset(
+            {"a", "a_1", "a_1_2", "a_b", "a12", "_1"}
+        )
+
+    def test_a_side_car_alone_is_not_a_family(self, pt_out):
+        write_json(pt_out, "a.json")
+        assert pick.output_families(pt_out) == frozenset()
+
+    def test_a_missing_folder_has_no_family(self, pt_dir):
+        assert pick.output_families(
+            os.path.join(pt_dir, "gone")
+        ) == frozenset()
+
+    def test_the_folder_is_listed_once(self, pt_out, monkeypatch):
+        write_image(pt_out, "a.jpg")
+        write_image(pt_out, "b.png")
+        seen = []
+        real = pick._output_names
+        monkeypatch.setattr(
+            pick,
+            "_output_names",
+            lambda directory: (seen.append(directory), real(directory))[1],
+        )
+        families = pick.output_families(pt_out)
+        assert families == frozenset({"a", "b"})
+        assert seen == [pt_out]
+
 
 class TestFlatOutput:
     """Every copy lands directly in the output folder itself."""

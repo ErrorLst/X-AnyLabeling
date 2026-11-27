@@ -72,6 +72,7 @@ __all__ = [
     "OUTPUT_EQUALS_INPUT_TEXT",
     "PICK_ALL_TEXT",
     "PICK_PROBE_DEBOUNCE_MS",
+    "PROBE_TEXT",
     "PreviewDialog",
     "SPLITTER_SIZES",
     "TOGGLE_PICK_ICON",
@@ -137,6 +138,7 @@ PICK_ALL_QUESTION = "把 %d 张尚未挑选的图片拷进输出目录？"
 
 SCAN_TEXT = "正在扫描 %d/%d …"
 WORK_TEXT = "正在处理 %d/%d …"
+PROBE_TEXT = "正在更新已挑选标记 %d/%d …"
 STATUS_FORMAT = "共 %d 张 · 过滤后 %d 张 · 已挑选 %d 张 · 输出 %s"
 STATUS_PICKED_FORMAT = "已拷贝：%s"
 STATUS_REMOVED_FORMAT = "已移入 dsh-trash：%s"
@@ -237,7 +239,9 @@ class PreviewDialog(QtWidgets.QDialog):
         self._saved_categories = None
         self._scan_worker: Optional[PreviewWorker] = None
         self._pick_job: Optional[PickJob] = None
+        self._detect_job: Optional[PickJob] = None
         self._pending_probe = False
+        self._pending_filter = False
         self._filter_installed = False
         self._repeat_step = 0
         self._toggle_icon_name = ""
@@ -791,13 +795,13 @@ class PreviewDialog(QtWidgets.QDialog):
 
         self._set_filter_controls_enabled(bool(enabled))
         self._write("set_filter_enabled", bool(enabled))
-        self._debounce(FILTER_DEBOUNCE_MS)
+        self._schedule_filter()
 
     def _on_score_changed(self, value: float) -> None:
         """Store the score threshold and refresh after a pause."""
 
         self._write("set_score_threshold", float(value))
-        self._debounce(FILTER_DEBOUNCE_MS)
+        self._schedule_filter()
 
     def _on_size_mode_changed(self, _row: int = 0) -> None:
         """Store the size mode and refresh after a pause."""
@@ -806,25 +810,25 @@ class PreviewDialog(QtWidgets.QDialog):
         if name:
             self._write("set_size_mode", str(name))
         self._update_size_labels()
-        self._debounce(FILTER_DEBOUNCE_MS)
+        self._schedule_filter()
 
     def _on_width_changed(self, value: float) -> None:
         """Store the width threshold and refresh after a pause."""
 
         self._write("set_width_threshold", float(value))
-        self._debounce(FILTER_DEBOUNCE_MS)
+        self._schedule_filter()
 
     def _on_height_changed(self, value: float) -> None:
         """Store the height threshold and refresh after a pause."""
 
         self._write("set_height_threshold", float(value))
-        self._debounce(FILTER_DEBOUNCE_MS)
+        self._schedule_filter()
 
     def _on_categories_changed(self) -> None:
         """Store the category checks and refresh after a pause."""
 
         self._persist_categories()
-        self._debounce(FILTER_DEBOUNCE_MS)
+        self._schedule_filter()
 
     def _on_expand_changed(self, value: int) -> None:
         """Grow or shrink the rectangles of the current image."""
@@ -855,19 +859,33 @@ class PreviewDialog(QtWidgets.QDialog):
         self._debounce_timer.start(max(0, int(milliseconds)))
 
     def _on_debounce_timeout(self) -> None:
-        """Run the pending refresh."""
+        """Run the pending refreshes, the filter before the probe.
 
-        if self._pending_probe:
-            self._pending_probe = False
-            self._start_pick("detect")
-            return
-        self._apply_filter()
+        Both may be pending at the same time; each one keeps its own
+        flag so a probe that was asked for while a threshold was
+        changed never swallows the filter refresh.
+        """
+
+        pending_filter = self._pending_filter
+        pending_probe = self._pending_probe
+        self._pending_filter = False
+        self._pending_probe = False
+        if pending_filter:
+            self._apply_filter()
+        if pending_probe:
+            self._start_detect()
 
     def _schedule_probe(self) -> None:
         """Ask for a picked state refresh after a short pause."""
 
         self._pending_probe = True
         self._debounce(PICK_PROBE_DEBOUNCE_MS)
+
+    def _schedule_filter(self) -> None:
+        """Ask for a filter refresh after a short pause."""
+
+        self._pending_filter = True
+        self._debounce(FILTER_DEBOUNCE_MS)
 
     # -------------------------------------------------------- navigation
 
@@ -1006,6 +1024,20 @@ class PreviewDialog(QtWidgets.QDialog):
             return False
         return (rel_dir, stem) in self._picked
 
+    def _add_picked(self, key) -> None:
+        """Remember one copied key without rebuilding the whole set."""
+
+        if not isinstance(self._picked, set):
+            self._picked = set(self._picked)
+        self._picked.add(key)
+
+    def _drop_picked(self, key) -> None:
+        """Forget one removed key without rebuilding the whole set."""
+
+        if not isinstance(self._picked, set):
+            self._picked = set(self._picked)
+        self._picked.discard(key)
+
     def _refresh_pick_button(self) -> None:
         """Show the copy or the remove face of the toggle button."""
 
@@ -1099,10 +1131,9 @@ class PreviewDialog(QtWidgets.QDialog):
             return None
         entries = tuple(kwargs.get("entries", ()) or ())
         targets = tuple(kwargs.get("targets", ()) or ())
-        if kind == "detect":
-            entries = tuple(self._entries)
-        elif kind == "all":
+        if kind == "all":
             entries = tuple(self._kept)
+        self._cancel_detect()
         output_dir = ""
         try:
             output_dir = str(self._settings.output_dir() or "")
@@ -1124,13 +1155,14 @@ class PreviewDialog(QtWidgets.QDialog):
         job.item_failed.connect(self._on_pick_failed)
         job.detect_finished.connect(self._on_detect_finished)
         job.job_done.connect(self._on_pick_done)
+        job.finished.connect(lambda job=job: self._retire_job(job))
         self._pick_job = job
         self._status.setText(WORK_TEXT % (0, len(entries) or len(targets)))
         job.start()
         return job
 
     def _pick_busy(self) -> bool:
-        """Return True while a pick job is running."""
+        """Return True while a copy, remove or pick-all job is running."""
 
         job = self._pick_job
         if job is None:
@@ -1139,6 +1171,105 @@ class PreviewDialog(QtWidgets.QDialog):
             return bool(job.isRunning())
         except Exception:
             return False
+
+    def _detect_busy(self) -> bool:
+        """Return True while a picked marker probe is running."""
+
+        job = self._detect_job
+        if job is None:
+            return False
+        try:
+            return bool(job.isRunning())
+        except Exception:
+            return False
+
+    def _start_detect(self) -> None:
+        """Probe the output directory for the markers of the rows.
+
+        The probe has a slot of its own, so it never makes the window
+        busy and a copy may start while it runs. A probe that is still
+        running keeps this request pending instead of stacking a second
+        thread: the debounce timer asks again after the next pause. The
+        listing itself happens once per probe, which is what keeps a
+        folder with tens of thousands of images responsive.
+        """
+
+        if self._detect_busy():
+            self._pending_probe = True
+            self._debounce(PICK_PROBE_DEBOUNCE_MS)
+            return
+        if self._pick_busy():
+            # The running job lists the folder again when it is done, so
+            # a probe now would only race its own refreshed state.
+            return
+        entries = list(self._entries)
+        if not entries or not self._directory:
+            return
+        output_dir = ""
+        try:
+            output_dir = str(self._settings.output_dir() or "")
+        except Exception:
+            output_dir = ""
+        job = PickJob(
+            "detect",
+            entries=entries,
+            output_dir=output_dir,
+            parent=self,
+        )
+        job.progress.connect(self._on_probe_progress)
+        job.detect_finished.connect(self._on_detect_finished)
+        job.item_failed.connect(self._on_pick_failed)
+        job.job_done.connect(self._on_pick_done)
+        job.finished.connect(lambda job=job: self._retire_job(job))
+        self._detect_job = job
+        self._status.setText(PROBE_TEXT % (0, len(entries)))
+        job.start()
+
+    def _cancel_detect(self) -> None:
+        """Drop the running probe: its result would be stale already."""
+
+        job = self._detect_job
+        self._detect_job = None
+        if job is None:
+            return
+        try:
+            job.requestInterruption()
+            job.cancel()
+        except Exception:
+            pass
+
+    def _retire_job(self, job) -> None:
+        """Forget one finished job and let Qt delete it."""
+
+        if job is self._detect_job:
+            self._detect_job = None
+        if job is self._pick_job:
+            self._pick_job = None
+        try:
+            job.deleteLater()
+        except Exception:
+            pass
+
+    def _stale_job(self) -> bool:
+        """Return True when the signal comes from a job we let go.
+
+        A cancelled probe keeps running for a moment and still reports
+        its result; that answer describes an output folder the window
+        already left, so every slot of it is dropped instead of being
+        applied on top of a newer state.
+        """
+
+        sender = self.sender()
+        if sender is None:
+            return False
+        return sender is not self._pick_job and sender is not self._detect_job
+
+    def _on_probe_progress(self, done: int, total: int) -> None:
+        """Show how far the picked marker probe is."""
+
+        if self._stale_job():
+            return
+        self._status.setText(PROBE_TEXT % (int(done), int(total)))
 
     def _on_pick_progress(self, done: int, total: int) -> None:
         """Show how far the running job is."""
@@ -1159,7 +1290,7 @@ class PreviewDialog(QtWidgets.QDialog):
 
         key = self._as_key(key)
         if key[1]:
-            self._picked = frozenset(set(self._picked) | {key})
+            self._add_picked(key)
         self._mark_picked()
         self._set_status(STATUS_PICKED_FORMAT % dest)
 
@@ -1168,13 +1299,15 @@ class PreviewDialog(QtWidgets.QDialog):
 
         key = self._as_key(key)
         if key[1]:
-            self._picked = frozenset(set(self._picked) - {key})
+            self._drop_picked(key)
         self._mark_picked()
         self._set_status(STATUS_REMOVED_FORMAT % moved)
 
     def _on_pick_failed(self, key, message: str) -> None:
         """Report one file that could not be handled."""
 
+        if self._stale_job():
+            return
         key = self._as_key(key)
         stem = key[1]
         if self._advance_key is not None:
@@ -1183,8 +1316,16 @@ class PreviewDialog(QtWidgets.QDialog):
         self._set_status(STATUS_FAILED_FORMAT % text)
 
     def _on_detect_finished(self, keys) -> None:
-        """Take the copied keys of a finished detection."""
+        """Take the copied keys of a finished detection.
 
+        A result of a probe that is no longer the current one is
+        dropped: the output folder changed while it was running, so its
+        answer describes a state the window already left.
+        """
+
+        sender = self.sender()
+        if sender is not None and sender is not self._detect_job:
+            return
         picked = set()
         for value in keys or ():
             key = self._as_key(value)
@@ -1198,14 +1339,28 @@ class PreviewDialog(QtWidgets.QDialog):
         """Close one job, refresh the picked state and advance if asked."""
 
         sender = self.sender()
-        if sender is not None and sender is self._pick_job:
+        if sender is None:
+            if kind == "detect":
+                self._detect_job = None
+            elif kind == self._pick_job_kind():
+                self._pick_job = None
+        elif sender is self._pick_job:
             self._pick_job = None
-        elif sender is None and kind == self._pick_job_kind():
-            self._pick_job = None
-        advance = self._advance_key
-        failed = self._advance_failed
-        self._advance_key = None
-        self._advance_failed = False
+        elif sender is self._detect_job:
+            self._detect_job = None
+        elif kind == "detect":
+            # A cancelled probe: its answer describes a folder the
+            # window already left, so it changes nothing at all.
+            return
+        # A copy job whose slot was already cleared still reports its
+        # own outcome: the advance state belongs to it either way.
+        advance = None
+        failed = False
+        if kind in ("pick", "remove"):
+            advance = self._advance_key
+            failed = self._advance_failed
+            self._advance_key = None
+            self._advance_failed = False
         self._mark_picked()
         self._update_status()
         if kind in ("pick", "all", "remove"):
@@ -1650,15 +1805,17 @@ class PreviewDialog(QtWidgets.QDialog):
             self._debounce_timer.stop()
         except Exception:
             pass
-        job = self._pick_job
-        if job is not None:
+        for job in (self._pick_job, self._detect_job):
+            if job is None:
+                continue
             try:
                 job.requestInterruption()
                 job.cancel()
                 job.wait(2000)
             except Exception:
                 pass
-            self._pick_job = None
+        self._pick_job = None
+        self._detect_job = None
         worker = self._scan_worker
         if worker is not None:
             try:
