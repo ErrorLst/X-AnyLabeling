@@ -26,7 +26,7 @@
 | ensure_label_file | 打开无标注图片时自动建同名空 json | `anylabeling/custom/ensure_label_file/` | `tests/custom/ensure_label_file/` | 1 个（1 行 import + 1 行调用） | 1 |
 | model_validation | 模型验证子窗口（数据集上跑推理出报告；改标注在主窗口） | `anylabeling/custom/model_validation/` | `tests/custom/model_validation/` | 5 个（import、菜单 action 定义与挂载、方法定义、方法内调用） | 1 |
 | smudge_tool | 涂抹修复：取别处纹理覆盖缺陷并撤销 | `anylabeling/custom/smudge_tool/` | `tests/custom/smudge_tool/` | 1 个（1 行 import + 1 行调用） | 5 |
-| rename_tool | 按主分类批量重命名（先打包备份 zip，再永久删除无图 json，最后在源目录内直接改名，json imagePath 同步；删除可从备份 zip 恢复） | `anylabeling/custom/rename_tool/` | `tests/custom/rename_tool/` | 1 个（1 行 import + 1 行调用） | 1 |
+| rename_tool | 按主分类批量重命名（先打包备份 zip，再永久删除无图 json，最后在源目录内直接改名，json imagePath 同步；删除可从备份 zip 恢复；可选后缀生成 `<分类>_<序号>_<后缀>_<日期>sf`，已带后缀只改前置分类标记） | `anylabeling/custom/rename_tool/` | `tests/custom/rename_tool/` | 1 个（1 行 import + 1 行调用） | 1 |
 | label_filter | 按标签分类过滤文件列表（Tool 菜单运行时追加，实例级包装 import_image_folder） | `anylabeling/custom/label_filter/` | `tests/custom/label_filter/` | 1 个（1 行 import + 1 行调用） | 2 |
 | crash_log | 崩溃与运行日志落盘 `~/.xanylabeling/logs/xany-*.log`（faulthandler + 异常钩子 + Qt 钩子；异常退出检测） | `anylabeling/custom/crash_log/` | `tests/custom/crash_log/` | 1 个（1 行 import + 1 行调用） | 0 |
 | reset_view_on_switch | 换到另一张图片时画布缩放/滚动复位成首图初始态（有意压过 keep_prev_scale；同文件重载不复位） | `anylabeling/custom/reset_view_on_switch/` | 同目录 `tests/custom/reset_view_on_switch/` | 1 个（1 行 import + 1 行调用） | 1 |
@@ -1196,15 +1196,25 @@ json、`classes.txt` 等其它文件原样不动。源目录可以从文件对�
 **只读文本显示器**：选择或拖入目录即解析、逐行打印汇总 / 忽略数 / 待删除的无图
 json 名单 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不弹窗）；没有待改名项时
 按钮同样禁用，不产生空备份、也不会删除任何 json。写阶段实时打印被改名的文件，
-结束时给备份路径、删除数量与跳过明细、改名数量与四桶汇总；跑完会**静默重扫**
-源目录刷新计划，所以第二次点击会因「没有需要改名的文件」被禁用。
+结束时给备份路径、删除数量与跳过明细、改名数量与四桶汇总；**成功后不再重读
+json**：用本次结果的旧标签与目标名直接重建计划
+（`rename_core.result_plan`，不碰显示器），`check_entry_names` 只列一次目录做
+新鲜度守卫，所以第二次点击会因「没有需要改名的文件」被禁用。**失败才真正重扫**
+（`plan_directory` 带进度条 + `processEvents`，窗口保持响应），因为回滚可能只
+成功了一半。大目录的末尾卡顿由此消除：旧实现成功后会把刚写过的 json 全部再读一遍
+（首读还要过杀软扫描），二千对文件可卡 20 秒以上。
+
+界面上另有一个可选的**后缀输入框**：填了后缀，没有后缀块的图片/json 目标名追加
+`_<后缀>_<YYYYMMDD>sf`，即使原名已符合 `<主分类>_<序号>` 也照样加块；已经带
+`_<后缀>_<日期>sf` 块的文件保留该块不变，只重算前面的 `<主分类>_<序号>`。
+后缀含下划线、非法文件名字符或两个连续点时，显示器打印「后缀不可用」并禁用主按钮。
 
 ### 代码与体量
 
-`anylabeling/custom/rename_tool/`（4 个文件 2182 行：`rename_core.py`
-规则、备份、清理与原地改名 1136 行、`dialog.py` Qt 层 956 行、`launcher.py`
-惰性启动 33 行、`__init__.py` 导出 57 行）；测试 `tests/custom/rename_tool/`
-（10 个文件 3798 行、314 个用例）。
+`anylabeling/custom/rename_tool/`（4 个文件 2584 行：`rename_core.py`
+规则、备份、清理与原地改名 1366 行、`dialog.py` Qt 层 1116 行、`launcher.py`
+惰性启动 33 行、`__init__.py` 导出 69 行）；测试 `tests/custom/rename_tool/`
+（11 个文件 4420 行、377 个用例）。
 
 ### 入口符号
 
@@ -1213,6 +1223,11 @@ json 名单 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不
 `anylabeling.custom.rename_tool.rename_core.plan_directory`（只读扫描出计划）、
 `rename_core.write_backup`（原样备份 zip）、
 `rename_core.delete_orphan_jsons`（按保守候选永久删除无图 json，逐项复核）、
+`rename_core.resolve_targets`（按主分类/后缀/日期算目标名；后缀非法抛
+`RenameError`）、
+`rename_core.normalize_suffix` / `split_suffixed_stem` / `today_stamp`
+（后缀校验、后缀块反解与当天日期）、
+`rename_core.result_plan`（成功后用旧标签与本次目标名重建计划，不重读 json）、
 `rename_core.apply_renames`（目录内直接改名）。
 
 ### 挂载点（锚点原文，行号见 contract.json）与软挂载
@@ -1241,14 +1256,16 @@ json 名单 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不
   `sanitize_label`（连续非法字符 `\/:*?"<>|` 折成单个下划线 →
   折叠连续下划线 → strip 两端的点/下划线/空格 → 空则 `unnamed`），
   **清洗之后再计数比较**。
-- **R3 编号**：一般项目标 stem = `<label>_<n>`。先由「目标名已等于当前
-  名」的项占位其编号，其余项按自然排序取该 label 下最小的空号；`n >= 1`
-  且是规范十进制（无前导零）。`person_0` / `person_01` /
-  `person_1_extra` 都不算符合规范。
+- **R3 编号**：无后缀时目标 stem = `<label>_<n>`，带后缀时是
+  `<label>_<n>_<suffix>_<YYYYMMDD>sf`。第一遍为「前缀 label 与主分类一致」
+  的项占号（不论它有没有后缀块、最终是否改名），其余项按自然排序取该 label
+  下最小的空号；`n >= 1` 且是规范十进制（无前导零）。`person_0` /
+  `person_01` / `person_1_extra` 都不算符合规范。已带后缀的项前缀 label
+  变了（如 a→b）时按新类别取最小空号，后缀块原样保留。
 - **R4 符合命名规范**：某项算出的目标名与当前文件名完全相同（图片名与 json 名都
   相同）→ `already`（不改名、占编号）；否则 `rename`。
 - **（R5/R6 已移除）**：`_aug` 后缀不再有任何特殊处理——`_aug`
-  只是普通 stem 文本，与其它文件一样走 R1–R4。规则编号 R7–R12 保持不变。
+  只是普通 stem 文本，与其它文件一样走 R1–R4。规则编号 R7–R14 保持不变。
 - **R7 阻塞条件**（任一存在即不执行：不写备份、不改名、不碰 `.part`；
   blockers 每项一句中文，带文件名）：B1 图片没有同名 json；B3 json 无法解析或顶层
   不是对象；B4 目录内有子目录（只处理顶层文件）；B5 同一 stem 有多张图片或多份 json。
@@ -1343,8 +1360,12 @@ json 名单 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不
   追加成功行**，追加「重命名失败：<原因>」与（有则）「半成品已保留：<path>.part」；
   若删除已经发生，追加「已删除 N 个无图 json（可从备份 zip 恢复）」；若备份已经写
   成，再追加「已备份：<zip>（可从该 zip 恢复源目录）」；状态栏同步，**备份 / 删除 /
-  改名失败弹窗保留**（裁决 1 只针对阻塞）。跑完（成功或失败）静默重扫源目录刷新
-  `self._plan`（显示器不动），所以按钮状态与磁盘一致。
+  改名失败弹窗保留**（裁决 1 只针对阻塞）。跑完**显示器不动**、只刷新
+  `self._plan`：成功路径用 `rename_core.result_plan(plan, 结果)` 复用旧标签与
+  本次目标名重建计划（**不重读 json**，这是大目录末尾不卡的关键），再由
+  `check_entry_names` 重列一次目录兜住运行期间的外部变化；失败路径才调用
+  `plan_directory(directory, progress=self._scan_progress)` 真重扫（窗口仍禁用、
+  进度条 + `processEvents` 保持响应）。
 - **R12 目录内直接改名**：`apply_renames(plan, progress=None)` 只处理
   `valid_items()`：图片与 json 都改成目标名，json 的 `imagePath`
   重写成新图片名（保留原有目录前缀），其余字段与字节尽量保持不变；already 项、
@@ -1380,6 +1401,21 @@ json 名单 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不
   待改名项的目录不执行运行，因此也不删除。删除先于改名执行：若某无图 json 恰好
   占用了改名的目标名，删除后改名不再撞名；改名目标与**受保护**的无图 json 同名时
   仍按 R12 拒绝覆盖。
+- **R14 后缀标识**（`sf` = suffix）：后缀输入框可选；非空时，**没有后缀块**的
+  图片/json 目标名追加 `_<后缀>_<YYYYMMDD>sf`，日期取解析/运行当天本地日期
+  （`today_stamp()`）；即使原名已符合 `<label>_<n>` 也照样加块（只保留原
+  序号，如 `person_5` → `person_5_春勤_20261128sf`），`a0_zangwu1` 这种
+  名字先按 R3 规范化为 `a0_zangwu_1` 再加块。已经带块的项**永不改后缀与
+  日期**：输入别的后缀、甚至清空后缀，`_<后缀>_<日期>sf` 都原样保留，只重算
+  前缀 `<label>_<n>`（label 不变且序号不重复时即 already）；类别变化时按新
+  类别最小空号改名、块保留。后缀校验：`_`、`\ / : * ? " < > |`、`..`
+  一律拒绝（会破坏反解或让目标名非法），显示器打印
+  「后缀不可用：<原因>（修正后才能重命名）」、主按钮禁用、`execute()`
+  防御性拒绝，目录零改动。反解规则：stem 末尾必须是
+  `_<suffix>_<8 位数字>sf`，suffix token 不含 `_`，base 用与 `COMPLIANT`
+  相同的贪心 label 规则匹配 `^.+_[1-9][0-9]*$`；不满足（外部工具写入的含
+  `_` 后缀、日期非 8 位、base 无序号）就按普通 stem 处理。空后缀 = 完全旧
+  的命名与 already 行为；后缀输入不持久化。
 - **例子**（`tests/custom/rename_tool/test_rt_plan.py` 逐条断言，与旧版
   一致）：
   - E1 `a.jpg`+`a.json`(person) → `person_1.jpg` / `person_1.json`（rename）
@@ -1393,16 +1429,24 @@ json 名单 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不
   - E9 单独 `a_aug1`(person) → `person_1`（rename，不再「保持原名、不占号」）
   - E9b `a_aug_1`（主标签恰为 `a_aug`）→ 命中通用已符合规则，保持原名
   - E10 同名陷阱：改名目标撞上原样镜像的名字 → 阻塞（见「已知坑」）
+  - E11 后缀「春勤」、日期 20261128：`a.jpg`(person) → `person_1_春勤_20261128sf`
+  - E12 后缀「春勤」：`a0_zangwu1`(a0_zangwu) → `a0_zangwu_1_春勤_20261128sf`
+  - E13 后缀「春勤」：`person_5`(person) → `person_5_春勤_20261128sf`（保留 5，仍 rename）
+  - E14 已带块：`person_1_春勤_20261128sf`(person) → already；输入「冬勤」或留空也不改块
+  - E15 已带块 + 类别变化：`a_5_春勤_20200101sf`(dog) → `dog_1_春勤_20200101sf`
+  - E16 后缀填 `春_勤` → 后缀不可用、按钮禁用、零写入
 
 ### 测试
 
 `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -p no:cacheprovider tests/custom/rename_tool -v`
-（用仓库根下的 .venv/bin/python 跑；需 PyQt6；本工作区收集 314 个用例：312 通过，
+（用仓库根下的 .venv/bin/python 跑；需 PyQt6；本工作区收集 377 个用例：375 通过，
 2 条在大小写不敏感文件系统（Windows）上环境性失败——`test_rt_blockers.py::`
 `TestB5StemCollision::test_two_json` 与 `test_rt_plan.py::TestPlanStats::`
 `test_case_variant_json_without_image_stays_classified`，改动前基线同样失败）。
 无图 json 清理的用例在 `test_rt_cleanup.py`（计划候选、逐项复核、跳过原因、
-删除先于改名、备份可恢复、对话框结果行）。
+删除先于改名、备份可恢复、对话框结果行）；后缀的用例在 `test_rt_suffix.py`
+（校验/反解/编号共享/已带块保留/类别变化/二次运行幂等）与
+`test_rt_dialog.py::TestSuffix`（输入框、实时预览、非法后缀禁用、执行落盘）。
 
 ### 已知坑
 
@@ -1459,6 +1503,13 @@ json 名单 / 阻塞明细或待改名映射，有阻塞就禁用主按钮（不
   `processEvents` 维持响应，不提供取消（取消会留下用户看不见的
   `.part` 或半完成改名）。
 - 阻塞不弹窗（裁决 1）：只有显示器首行 + 状态栏 + 禁用按钮；备份 / 改名失败仍然弹窗。
+- 后缀日期取**解析当天**：跨天再跑已带后缀的文件不会改日期；只有没有后缀块的
+  文件才用新日期。
+- 后缀是一次写死：已带后缀的文件再跑不会把后缀改成输入框里的新值，要换后缀只能
+  手动改名或从备份还原后重跑。
+- 后缀含 `_` 的外部文件不被识别（贪心反解要求 suffix token 不含 `_`），会当
+  普通文件重命名；这是有意的取舍，避免 `a_1_2` 这类前缀被拆错。
+- 后缀输入框不持久化，重开窗口为空；空输入不会清掉已有后缀块。
 
 ## label_filter
 

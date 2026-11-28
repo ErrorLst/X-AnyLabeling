@@ -25,16 +25,30 @@ every image that misses its json, or the mapping of every file that
 has to be renamed. Nothing else is printed: a file that keeps its
 name is only counted in the closing summary, never listed by name.
 
+The window carries one optional text field: a suffix. When it is
+not empty, an image/json pair without a suffix block becomes
+<label>_<n>_<suffix>_<YYYYMMDD>sf, so one run can be told apart from
+another; the block is appended even to a pair whose name is compliant
+already. A pair that already ends in _<suffix>_<date>sf keeps that
+block untouched - its suffix and date are never rewritten - and only
+the leading <label>_<n> is recomputed, so a second run over the same
+folder finds nothing to rename. An unusable suffix (an underscore, a
+character a file name cannot carry, two dots) is reported in the
+display and disables the run instead of being rewritten silently.
+
 A blocked folder disables the main button instead of opening a popup,
 and the reason stays visible in the display and the status bar. A
 folder without a single file to rename disables the button too, so an
 empty backup is never produced and nothing is deleted. One click then
 writes the backup, deletes the cleanable orphan json and streams the
 renamed files into the same display; the progress counter follows the
-files that really change their name. After the run the plan is parsed
-again without touching the display, so the button state matches the
-folder on disk: the second click on an already renamed folder finds
-nothing to do and is disabled.
+files that really change their name. After a successful run the plan
+is rebuilt from the finished result - the labels are reused, no json
+is read again - so the button state matches the folder without a
+second scan of files the run just wrote. A failed run is rescanned
+with the progress bar, because its rollback may be partial. Either
+way the second click on an already renamed folder finds nothing to do
+and is disabled.
 
 No thread is used: the scan, the backup and the rename run on the main
 thread with QCoreApplication.processEvents driving the progress bar,
@@ -61,6 +75,9 @@ __all__ = [
     "LOG_NAME",
     "PRIMARY_BUTTON_NAME",
     "PRIMARY_BUTTON_TEXT",
+    "SUFFIX_EDIT_NAME",
+    "SUFFIX_ERROR_FORMAT",
+    "SUFFIX_PLACEHOLDER",
     "RenameDialog",
     "WINDOW_SIZE",
     "WINDOW_TITLE",
@@ -73,6 +90,18 @@ PRIMARY_BUTTON_NAME = "primary"
 PRIMARY_BUTTON_TEXT = "备份并重命名"
 LOG_NAME = "rename_log"
 DISPLAY_MAX_BLOCKS = 5000
+
+SUFFIX_EDIT_NAME = "suffix_edit"
+SUFFIX_PLACEHOLDER = "可选：后缀（如 春勤；不能包含下划线）"
+SUFFIX_TOOLTIP = (
+    "输入后文件名为 <主分类>_<序号>_<后缀>_<日期>sf；"
+    "没有后缀的文件都会加上；已带后缀的文件只改前面的分类标记"
+)
+SUFFIX_HINT_FORMAT = (
+    "后缀模式：<分类>_<序号>_%s_%s%s"
+    "（已带后缀的文件只改前面的分类标记）"
+)
+SUFFIX_ERROR_FORMAT = "后缀不可用：%s（修正后才能重命名）"
 
 LOG_PLACEHOLDER = "选择或拖入一个数据集目录后开始解析…"
 SOURCE_NEEDED_TEXT = "请先选择源目录。"
@@ -155,7 +184,8 @@ def install_rename_tool(widget):
         icon="convert",
         tip=(
             "按标注主分类批量重命名图片与 json：先打包备份 zip，"
-            "再删除没有对应图像文件的 json，最后在源目录内直接改名"
+            "再删除没有对应图像文件的 json，最后在源目录内直接改名；"
+            "可选后缀，生成 <分类>_<序号>_<后缀>_<日期>sf"
         ),
     )
     menu.addAction(action)
@@ -185,6 +215,11 @@ class RenameDialog(QtWidgets.QDialog):
         self._plan = None
         self._busy = False
         self._lines = []
+        self._suffix_error = ""
+        self._suffix_value = ""
+        self._date_stamp = ""
+        self._check_plan = None
+        self._name_problems = []
         self._rename_total = 0
         self._rename_done = 0
         self.setWindowTitle(WINDOW_TITLE)
@@ -210,6 +245,16 @@ class RenameDialog(QtWidgets.QDialog):
         self.source_label = QtWidgets.QLabel("未选择")
         source_row.addWidget(self.source_label, stretch=1)
         root.addLayout(source_row)
+
+        suffix_row = QtWidgets.QHBoxLayout()
+        suffix_row.addWidget(QtWidgets.QLabel("后缀："))
+        self.suffix_edit = QtWidgets.QLineEdit()
+        self.suffix_edit.setObjectName(SUFFIX_EDIT_NAME)
+        self.suffix_edit.setPlaceholderText(SUFFIX_PLACEHOLDER)
+        self.suffix_edit.setToolTip(SUFFIX_TOOLTIP)
+        self.suffix_edit.textChanged.connect(self._on_suffix_changed)
+        suffix_row.addWidget(self.suffix_edit, stretch=1)
+        root.addLayout(suffix_row)
 
         self.hint_label = QtWidgets.QLabel(NAME_HINT_TEXT)
         root.addWidget(self.hint_label)
@@ -402,11 +447,76 @@ class RenameDialog(QtWidgets.QDialog):
 
         self._plan = None
         self._lines = []
+        self._suffix_error = ""
+        self._suffix_value = ""
+        self._date_stamp = ""
+        self._check_plan = None
+        self._name_problems = []
         self._rename_total = 0
         self._rename_done = 0
         self.log.clear()
         self.progress.hide()
         self.status_bar.clearMessage()
+
+    # ------------------------------------------------------------ 后缀
+
+    def suffix_text(self) -> str:
+        """Return the raw suffix text of the input field."""
+
+        return self.suffix_edit.text()
+
+    def _resolve_plan(self, plan):
+        """Resolve the targets of plan with the current suffix input.
+
+        The suffix is validated first. An unusable value is kept in
+        self._suffix_error: it disables the run and is printed by the
+        display, while no target is computed at all - a stale target
+        would name a file the run cannot produce. A valid value goes
+        to resolve_targets together with one date stamp, so the
+        preview and the run agree on the date.
+        """
+
+        suffix, error = rename_core.normalize_suffix(self.suffix_text())
+        self._suffix_error = error
+        self._suffix_value = suffix
+        self._date_stamp = rename_core.today_stamp()
+        if error:
+            return plan
+        if not plan.blocked():
+            rename_core.resolve_targets(
+                plan, suffix=suffix, date_stamp=self._date_stamp
+            )
+        problems = rename_core.check_entry_names(plan)
+        if plan is self._check_plan:
+            for problem in self._name_problems:
+                if problem in plan.blockers:
+                    plan.blockers.remove(problem)
+        self._check_plan = plan
+        self._name_problems = problems
+        plan.blockers.extend(problems)
+        return plan
+
+    def _on_suffix_changed(self, _text=""):
+        """Re-resolve and redraw the plan as the suffix is typed.
+
+        Nothing is read from disk again: the labels of the current
+        plan are reused, only the target names change. The display is
+        rebuilt from scratch because its pending lines name those
+        targets.
+        """
+
+        if self._busy:
+            return None
+        plan = self._plan
+        if plan is None:
+            self._refresh_actions()
+            return None
+        self._resolve_plan(plan)
+        self._lines = []
+        self.log.clear()
+        self._render_plan(plan)
+        self._refresh_actions()
+        return plan
 
     def _refresh_actions(self):
         """Enable the main button exactly when a run is possible.
@@ -422,6 +532,7 @@ class RenameDialog(QtWidgets.QDialog):
         ready = ready and self._plan is not None
         ready = ready and not self._plan.blocked()
         ready = ready and bool(self._plan.valid_items())
+        ready = ready and not self._suffix_error
         self.execute_button.setEnabled(bool(ready) and not self._busy)
 
     # ------------------------------------------------------------ 解析
@@ -445,11 +556,7 @@ class RenameDialog(QtWidgets.QDialog):
             plan = rename_core.plan_directory(
                 directory, progress=self._scan_progress
             )
-            if not plan.blocked():
-                rename_core.resolve_targets(plan)
-            problems = rename_core.check_entry_names(plan)
-            if problems:
-                plan.blockers.extend(problems)
+            self._resolve_plan(plan)
         except rename_core.RenameError as error:
             self._fail_parse(error)
             return None
@@ -461,25 +568,49 @@ class RenameDialog(QtWidgets.QDialog):
         self._apply_plan(plan)
         return plan
 
-    def _refresh_plan(self):
-        """Parse the folder again after a run, keeping the display.
+    def _refresh_after_run(self, plan, result):
+        """Rebuild the plan of a successful run, keeping the display.
+
+        The labels of plan are reused instead of reading every json a
+        second time: apply_renames only moves files and rewrites
+        imagePath, so the dominant labels cannot have changed. The
+        rebuilt plan carries the names the run left on disk, which is
+        all the button and a later suffix edit need. Skipping that
+        read is what keeps the very end of a large run responsive:
+        the scan cost would be paid again on files the run just
+        wrote. check_entry_names still lists the folder once, so a
+        file that appeared during the run blocks the next click.
 
         The text display keeps the lines of the finished run; only the
-        in memory plan is replaced, so the button follows the folder as
-        it is on disk now. A folder that cannot be read again leaves
-        the dialog without a plan and the button disabled.
+        in memory plan is replaced.
+        """
+
+        fresh = rename_core.result_plan(plan, result)
+        self._resolve_plan(fresh)
+        self._plan = fresh
+        self._refresh_actions()
+        return fresh
+
+    def _refresh_plan(self):
+        """Parse the folder again after a failed run, keeping display.
+
+        A failed run may leave a mixed folder - the rollback of
+        apply_renames is best effort - so the files are really read
+        again. The scan reports through the progress bar and pumps
+        events, so the window stays alive while it runs; the dialog is
+        still disabled, because the failure is reported right after.
+        A folder that cannot be read again leaves the dialog without a
+        plan and the button disabled.
         """
 
         directory = self.source_dir()
         if not directory:
             return None
         try:
-            plan = rename_core.plan_directory(directory)
-            if not plan.blocked():
-                rename_core.resolve_targets(plan)
-            problems = rename_core.check_entry_names(plan)
-            if problems:
-                plan.blockers.extend(problems)
+            plan = rename_core.plan_directory(
+                directory, progress=self._scan_progress
+            )
+            self._resolve_plan(plan)
         except rename_core.RenameError:
             self._plan = None
             self._refresh_actions()
@@ -519,7 +650,11 @@ class RenameDialog(QtWidgets.QDialog):
 
         for line in self._plan_lines(plan):
             self._append_line(line)
-        if not self._lines:
+        if self._suffix_error:
+            self.status_bar.showMessage(
+                SUFFIX_ERROR_FORMAT % self._suffix_error
+            )
+        elif not self._lines:
             self.status_bar.showMessage(LOG_PLACEHOLDER)
         else:
             self.status_bar.showMessage(self._lines[0])
@@ -555,6 +690,18 @@ class RenameDialog(QtWidgets.QDialog):
             ),
             IGNORED_FORMAT % stats["ignored"],
         ]
+        if self._suffix_error:
+            lines.append(SUFFIX_ERROR_FORMAT % self._suffix_error)
+            if not plan.blocked():
+                return lines
+        elif self._suffix_value:
+            lines.append(
+                SUFFIX_HINT_FORMAT % (
+                    self._suffix_value,
+                    self._date_stamp,
+                    rename_core.SUFFIX_MARKER,
+                )
+            )
         if plan.blocked():
             lines.append(BLOCKED_FORMAT % self._blocker_count(plan))
             b1 = self._b1_names(plan)
@@ -671,6 +818,9 @@ class RenameDialog(QtWidgets.QDialog):
             self._warn(PLAN_MISSING_TEXT)
             return None
         plan = self._plan
+        if self._suffix_error:
+            self._warn(self._suffix_error)
+            return None
         if plan.blocked():
             self._report_blocked(plan)
             return None
@@ -696,7 +846,9 @@ class RenameDialog(QtWidgets.QDialog):
         renamed file and the closing lines; a failure appends its
         reason instead of a success line, keeps the progress lines that
         were already printed and names the backup and the deletion when
-        they already happened.
+        they already happened. The success path rebuilds the plan from
+        the result instead of reading the folder again, which is what
+        keeps the tail of a large run responsive.
         """
 
         pairs = self._rename_pairs(plan)
@@ -752,7 +904,7 @@ class RenameDialog(QtWidgets.QDialog):
             merged["deleted_names"] = deleted["deleted_names"]
             merged["delete_skipped"] = deleted["skipped"]
         self._finish_write_log(plan, None, result=merged, deleted=deleted)
-        self._refresh_plan()
+        self._refresh_after_run(plan, merged)
         self._report_success(merged)
         return merged
 

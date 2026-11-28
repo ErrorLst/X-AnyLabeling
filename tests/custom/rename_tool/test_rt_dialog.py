@@ -188,7 +188,9 @@ class TestLayout:
     def test_no_name_editor(self, qapp):
         dialog = rt_dialog.RenameDialog()
         assert not hasattr(dialog, "name_edit")
-        assert dialog.findChildren(QtWidgets.QLineEdit) == []
+        assert dialog.findChildren(QtWidgets.QLineEdit) == [
+            dialog.suffix_edit
+        ]
 
     def test_no_output_controls(self, qapp):
         """The backup folder is derived, nothing selects it."""
@@ -984,3 +986,181 @@ class TestB1B2Example:
         assert sorted(os.listdir(parent)) == sorted(
             ["data", _backup_name(data)]
         )
+
+class TestSuffix:
+    """The optional suffix field appends the _<suffix>_<date>sf block."""
+
+    def _with_suffix(self, source, suffix, monkeypatch):
+        monkeypatch.setattr(
+            rt_dialog.rename_core, "today_stamp", lambda: "20261128"
+        )
+        dialog = _dialog(source)
+        dialog.suffix_edit.setText(suffix)
+        return dialog
+
+    def test_field(self, qapp):
+        dialog = rt_dialog.RenameDialog()
+        assert isinstance(dialog.suffix_edit, QtWidgets.QLineEdit)
+        assert dialog.suffix_edit.objectName() == (
+            rt_dialog.SUFFIX_EDIT_NAME
+        )
+        assert dialog.suffix_edit.text() == ""
+        assert dialog.suffix_edit.placeholderText() == (
+            rt_dialog.SUFFIX_PLACEHOLDER
+        )
+        assert dialog.execute_button.isEnabled() is False
+
+    def test_preview_shows_the_block(self, rt_parent, monkeypatch):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        dialog = self._with_suffix(data, "春勤", monkeypatch)
+        lines = _lines(dialog)
+        assert "a.jpg -> person_1_春勤_20261128sf.jpg" in lines
+        assert "a.json -> person_1_春勤_20261128sf.json" in lines
+        assert any("后缀模式" in line for line in lines)
+        assert dialog.execute_button.isEnabled() is True
+
+    def test_glued_name_is_normalized(self, rt_parent, monkeypatch):
+        _parent, data = rt_parent
+        make_pair(data, "a0_zangwu1", "a0_zangwu")
+        dialog = self._with_suffix(data, "春勤", monkeypatch)
+        assert (
+            "a0_zangwu1.jpg -> a0_zangwu_1_春勤_20261128sf.jpg"
+            in _lines(dialog)
+        )
+
+    def test_invalid_suffix_disables_the_run(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        dialog = self._with_suffix(data, "春_勤", monkeypatch)
+        lines = _lines(dialog)
+        assert any(line.startswith("后缀不可用：") for line in lines)
+        assert dialog.execute_button.isEnabled() is False
+        seen = _capture(monkeypatch, "warning")
+        assert dialog.execute() is None
+        assert seen
+        assert sorted(os.listdir(data)) == ["a.jpg", "a.json"]
+
+    def test_execute_writes_the_block(self, rt_parent, monkeypatch):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        _capture(monkeypatch, "information")
+        dialog = self._with_suffix(data, "春勤", monkeypatch)
+        result = dialog.execute()
+        assert result is not None
+        assert sorted(os.listdir(data)) == [
+            "person_1_春勤_20261128sf.jpg",
+            "person_1_春勤_20261128sf.json",
+        ]
+        document = read_json_file(
+            data, "person_1_春勤_20261128sf.json"
+        )
+        assert document["imagePath"] == (
+            "person_1_春勤_20261128sf.jpg"
+        )
+        assert sorted(read_zip(result["backup_path"])) == [
+            "a.jpg",
+            "a.json",
+        ]
+
+    def test_second_click_is_disabled(self, rt_parent, monkeypatch):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        _capture(monkeypatch, "information")
+        _capture(monkeypatch, "warning")
+        dialog = self._with_suffix(data, "春勤", monkeypatch)
+        assert dialog.execute() is not None
+        assert dialog.execute_button.isEnabled() is False
+        assert dialog.execute() is None
+
+    def test_successful_run_does_not_scan_again(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        _capture(monkeypatch, "information")
+        _capture(monkeypatch, "warning")
+        dialog = self._with_suffix(data, "春勤", monkeypatch)
+        calls = []
+
+        def _scan(*args, **kwargs):
+            calls.append(args)
+            raise AssertionError("scan after a successful run")
+
+        monkeypatch.setattr(
+            rt_dialog.rename_core, "plan_directory", _scan
+        )
+        assert dialog.execute() is not None
+        assert calls == []
+        assert dialog.execute_button.isEnabled() is False
+        assert dialog.execute() is None
+        assert calls == []
+
+    def test_failed_run_rescans_with_progress(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        _capture(monkeypatch, "warning")
+        dialog = self._with_suffix(data, "春勤", monkeypatch)
+        calls = []
+        original = rt_dialog.rename_core.plan_directory
+
+        def _count(*args, **kwargs):
+            calls.append(kwargs.get("progress"))
+            return original(*args, **kwargs)
+
+        def _boom(_plan, _path, progress=None):
+            raise rt_dialog.rename_core.RenameError("坏了")
+
+        monkeypatch.setattr(
+            rt_dialog.rename_core, "plan_directory", _count
+        )
+        monkeypatch.setattr(rt_dialog.rename_core, "write_backup", _boom)
+        assert dialog.execute() is None
+        assert len(calls) == 1
+        assert calls[0] is not None
+
+    def test_existing_block_is_not_rewritten(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "person_1_春勤_20261128sf", "person")
+        make_pair(data, "b", "person")
+        _capture(monkeypatch, "information")
+        dialog = self._with_suffix(data, "冬勤", monkeypatch)
+        result = dialog.execute()
+        assert result is not None
+        assert sorted(os.listdir(data)) == [
+            "person_1_春勤_20261128sf.jpg",
+            "person_1_春勤_20261128sf.json",
+            "person_2_冬勤_20261128sf.jpg",
+            "person_2_冬勤_20261128sf.json",
+        ]
+
+    def test_typing_the_suffix_keeps_blockers_single(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        write_image(data, "v1..2.txt", b"x")
+        dialog = self._with_suffix(data, "春勤", monkeypatch)
+        lines = [
+            line for line in _lines(dialog) if "条目名非法" in line
+        ]
+        assert len(lines) == 1
+
+    def test_clearing_the_suffix_reverts_the_preview(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        dialog = self._with_suffix(data, "春勤", monkeypatch)
+        assert any("_春勤_" in line for line in _lines(dialog))
+        dialog.suffix_edit.setText("")
+        lines = _lines(dialog)
+        assert "a.jpg -> person_1.jpg" in lines
+        assert not any("_春勤_" in line for line in lines)
+

@@ -25,10 +25,23 @@ computes the name each pair should carry. Execution is three steps:
 
 Naming rules:
 
-* the target stem of an item is <label>_<n> with n a canonical
-  decimal number starting at 1 (no leading zero);
+* the target stem of an item is <label>_<n>, or
+  <label>_<n>_<suffix>_<YYYYMMDD>sf when the run carries a suffix or
+  when the item already carries that block; n is a canonical decimal
+  number starting at 1 (no leading zero);
+* the number of a <label>_<n> prefix is kept - with or without a
+  suffix block - as long as the prefix label still matches;
 * an item whose computed target equals its current file name is
   compliant already: it is left alone and merely reserves its number;
+* a suffix block is never edited: an item that already ends in
+  _<suffix>_<date>sf keeps its suffix and its date, whatever suffix
+  the run asks for; only an item without a block takes the run
+  suffix, and that suffix is appended even to a name that is
+  compliant already;
+* a suffix may not contain an underscore, a character a file name
+  cannot carry, or two dots: such a block would be ambiguous to parse
+  or its target name illegal, so the caller gets a Chinese reason
+  instead of a plan;
 * labels are sanitized (file name illegal characters collapse into a
   single underscore) before the occurrence count is taken;
 * a json without the image of the same stem is ignored: it is not part
@@ -61,6 +74,7 @@ once.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import os.path as osp
@@ -82,18 +96,25 @@ __all__ = [
     "METHOD_OTHER",
     "PART_SUFFIX",
     "STAGING_PREFIX",
+    "SUFFIX_DATE_FORMAT",
+    "SUFFIX_MARKER",
     "RenameError",
     "RenameItem",
     "RenamePlan",
     "apply_renames",
+    "compose_stem",
     "delete_orphan_jsons",
     "dominant_label",
     "json_with_image_path",
     "natural_key",
+    "normalize_suffix",
     "plan_directory",
     "resolve_output_path",
     "resolve_targets",
+    "result_plan",
     "sanitize_label",
+    "split_suffixed_stem",
+    "today_stamp",
     "write_backup",
 ]
 
@@ -106,6 +127,13 @@ METHOD_IMAGE = zipfile.ZIP_STORED
 METHOD_OTHER = zipfile.ZIP_DEFLATED
 
 COMPLIANT = re.compile(r"^(?P<label>.+)_(?P<n>[1-9][0-9]*)$")
+
+SUFFIX_MARKER = "sf"
+SUFFIX_DATE_FORMAT = "%Y%m%d"
+SUFFIXED_STEM = re.compile(
+    r"^(?P<base>.+)_(?P<suffix>[^_]+)_(?P<date>\d{8})sf$"
+)
+SUFFIX_REJECTED = "_\\/:*?\"<>|"
 
 ACTION_RENAME = "rename"
 ACTION_ALREADY = "already"
@@ -132,6 +160,8 @@ class RenameItem:
     target_stem: str = ""
     action: str = ""
     error: str = ""
+    suffix: str = ""
+    suffix_date: str = ""
 
     def target_image_name(self) -> str:
         """Return the target file name of the image."""
@@ -357,6 +387,72 @@ def sanitize_label(raw: str) -> str:
     name = re.sub(r'[\\/:*?"<>|]+', "_", str(raw))
     name = re.sub(r"_+", "_", name).strip("._ ")
     return name or "unnamed"
+
+
+def normalize_suffix(raw: object) -> Tuple[str, str]:
+    """Return the safe suffix and the reason it is unusable.
+
+    The suffix sits between two underscores of the target name, so it
+    may not contain an underscore itself: the trailing
+    _<suffix>_<date>sf block would be ambiguous to parse otherwise.
+    The characters a file name cannot carry and two consecutive dots
+    are refused as well. A blank value means "no suffix" and is always
+    valid.
+    """
+
+    suffix = str(raw if raw is not None else "").strip()
+    if not suffix:
+        return "", ""
+    rejected = sorted(
+        {char for char in suffix if char in SUFFIX_REJECTED}
+    )
+    if rejected:
+        return "", "后缀不能包含这些字符：%s" % " ".join(rejected)
+    if ".." in suffix:
+        return "", "后缀不能包含两个连续的点（..）"
+    return suffix, ""
+
+
+def today_stamp() -> str:
+    """Return the local date of today as YYYYMMDD."""
+
+    return datetime.date.today().strftime(SUFFIX_DATE_FORMAT)
+
+
+def split_suffixed_stem(
+    stem: str,
+) -> Optional[Tuple[str, str, str]]:
+    """Split <base>_<suffix>_<YYYYMMDD>sf into its three parts.
+
+    A stem without that trailing block, or whose leading part is not
+    a plain <label>_<n>, returns None and is read as an ordinary
+    source stem. The base is matched greedily, exactly like COMPLIANT
+    reads the label, so a label carrying digits or underscores stays
+    whole; the suffix may not contain an underscore, which is what
+    keeps the split unambiguous.
+    """
+
+    match = SUFFIXED_STEM.match(stem)
+    if match is None:
+        return None
+    base = match.group("base")
+    if COMPLIANT.match(base) is None:
+        return None
+    return base, match.group("suffix"), match.group("date")
+
+
+def compose_stem(
+    label: str,
+    number: int,
+    suffix: str = "",
+    date_stamp: str = "",
+) -> str:
+    """Return <label>_<n>, with the suffix block appended when given."""
+
+    base = "%s_%d" % (label, number)
+    if not suffix:
+        return base
+    return "%s_%s_%s%s" % (base, suffix, date_stamp, SUFFIX_MARKER)
 
 
 def dominant_label(json_path: str) -> Tuple[str, str]:
@@ -633,20 +729,52 @@ def plan_directory(
     return plan
 
 
-def resolve_targets(plan: RenamePlan) -> RenamePlan:
+def resolve_targets(
+    plan: RenamePlan,
+    suffix: str = "",
+    date_stamp: Optional[str] = None,
+) -> RenamePlan:
     """Compute the target stem and the action of every item.
 
     A compliant item (<label>_<n> matching its own dominant label)
     keeps its number, everything else takes the smallest free number
-    of its label. A target name colliding with a kept name appends one
+    of its label. The same number rule applies to the prefix of an
+    item that already carries a suffix block. The block itself - the
+    trailing _<suffix>_<YYYYMMDD>sf - is never edited: an item that
+    has one keeps it, whatever suffix the run asks for, and an item
+    without one takes the run suffix, which is appended even to a
+    name that is compliant already. The run suffix is validated here
+    and an unusable one raises RenameError instead of producing a
+    plan. A target name colliding with a kept name appends one
     blocker.
     """
 
+    clean_suffix, error = normalize_suffix(suffix)
+    if error:
+        raise RenameError(error)
+    stamp = today_stamp() if date_stamp is None else str(date_stamp)
+    if len(stamp) != 8 or not stamp.isdigit():
+        raise RenameError("日期戳必须是 8 位数字：%s" % stamp)
+
+    for item in plan.items:
+        item.target_stem = ""
+        item.action = ""
+        item.suffix = ""
+        item.suffix_date = ""
+
     reserved: Dict[str, set] = {}
+    own_number: Dict[int, int] = {}
+    existing_block: Dict[int, Tuple[str, str]] = {}
     for item in plan.items:
         if not item.label or item.error:
             continue
-        match = COMPLIANT.match(item.stem)
+        parsed = split_suffixed_stem(item.stem)
+        if parsed is None:
+            base = item.stem
+        else:
+            base, suffix_text, suffix_date = parsed
+            existing_block[id(item)] = (suffix_text, suffix_date)
+        match = COMPLIANT.match(base)
         if match is None:
             continue
         if sanitize_label(match.group("label")) != item.label:
@@ -656,24 +784,36 @@ def resolve_targets(plan: RenamePlan) -> RenamePlan:
         if number in numbers:
             continue
         numbers.add(number)
-        item.target_stem = item.stem
-        item.action = ACTION_ALREADY
+        own_number[id(item)] = number
 
     next_number: Dict[str, int] = {}
     for item in sorted(plan.items, key=_item_key):
         if not item.label or item.error:
             continue
-        if item.action == ACTION_ALREADY:
-            continue
-        numbers = reserved.get(item.label) or set()
-        number = next_number.get(item.label, 1)
-        while number in numbers:
-            number += 1
-        numbers.add(number)
-        reserved[item.label] = numbers
-        next_number[item.label] = number + 1
-        item.target_stem = "%s_%d" % (item.label, number)
-        item.action = ACTION_RENAME
+        number = own_number.get(id(item))
+        if number is None:
+            numbers = reserved.get(item.label) or set()
+            number = next_number.get(item.label, 1)
+            while number in numbers:
+                number += 1
+            numbers.add(number)
+            reserved[item.label] = numbers
+            next_number[item.label] = number + 1
+        block = existing_block.get(id(item))
+        if block is None and clean_suffix:
+            block = (clean_suffix, stamp)
+        item.suffix = block[0] if block is not None else ""
+        item.suffix_date = block[1] if block is not None else ""
+        target = compose_stem(
+            item.label, number, item.suffix, item.suffix_date
+        )
+        if block is None and not clean_suffix and id(item) in own_number:
+            target = item.stem
+        item.target_stem = target
+        if item.target_stem == item.stem:
+            item.action = ACTION_ALREADY
+        else:
+            item.action = ACTION_RENAME
 
     kept = set(plan.unchanged_names())
     collisions: List[str] = []
@@ -969,6 +1109,48 @@ def write_backup(
         "mirrored": len(plan.mirrored),
         "source_untouched": True,
     }
+
+
+def result_plan(
+    plan: RenamePlan, result: Dict[str, object]
+) -> RenamePlan:
+    """Return the plan of the folder as a finished run left it.
+
+    The dominant labels of plan are reused: apply_renames only moves
+    files and rewrites imagePath, it never touches the shapes, so no
+    json has to be read again. A renamed item takes the target names
+    the run wrote, an item that was kept stays as it is. The ignored
+    json that the run deleted leaves the plan; a skipped candidate
+    stays ignored but is not cleanable any more, so a later run never
+    deletes a file the finished one had to skip. check_entry_names is
+    the freshness guard: it lists the folder once, so a file that
+    appeared during the run still blocks.
+    """
+
+    deleted = set(result.get("deleted_names") or [])
+    fresh = RenamePlan(directory=plan.directory)
+    for item in plan.items:
+        if item.is_renamed() and item.target_stem:
+            stem = item.target_stem
+            image_name = item.target_image_name()
+            json_name = item.target_json_name()
+        else:
+            stem = item.stem
+            image_name = item.image_name
+            json_name = item.json_name
+        fresh.items.append(
+            RenameItem(
+                stem=stem,
+                image_name=image_name,
+                json_name=json_name,
+                label=item.label,
+            )
+        )
+    fresh.mirrored = list(plan.mirrored)
+    fresh.ignored = [
+        name for name in plan.ignored if name not in deleted
+    ]
+    return fresh
 
 
 def apply_renames(
