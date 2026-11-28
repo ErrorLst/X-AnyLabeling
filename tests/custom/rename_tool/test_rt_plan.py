@@ -399,3 +399,50 @@ class TestPlanStats:
             "ignored": 0,
             "other": 0,
         }
+
+class TestParallelScan:
+    """workers > 1 reads labels in parallel but reports in order."""
+
+    def test_plan_matches_the_sequential_scan(self, rt_dataset):
+        for stem in ("a", "b", "c"):
+            make_pair(rt_dataset, stem, "person")
+        sequential = core.resolve_targets(core.plan_directory(rt_dataset))
+        parallel = core.resolve_targets(
+            core.plan_directory(rt_dataset, workers=4)
+        )
+        assert [
+            (item.image_name, item.target_stem)
+            for item in parallel.items
+        ] == [
+            (item.image_name, item.target_stem)
+            for item in sequential.items
+        ]
+
+    def test_progress_keeps_the_natural_order(self, rt_dataset):
+        for stem in ("a", "b", "c"):
+            make_pair(rt_dataset, stem, "person")
+        seen = []
+        core.plan_directory(
+            rt_dataset,
+            progress=lambda *args: seen.append(args),
+            workers=3,
+        )
+        assert seen[-1] == (3, 3, "Done")
+        assert [entry[:2] for entry in seen[:-1]] == [
+            (1, 3), (2, 3), (3, 3)
+        ]
+        assert [entry[2] for entry in seen[:-1]] == [
+            "a.jpg", "b.jpg", "c.jpg"
+        ]
+
+    def test_broken_json_still_blocks(self, rt_dataset):
+        make_pair(rt_dataset, "a", "person")
+        write_image(rt_dataset, "b.jpg")
+        with open(
+            os.path.join(rt_dataset, "b.json"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write("{oops")
+        plan = core.plan_directory(rt_dataset, workers=4)
+        assert plan.blocked() is True
+        assert "无法解析" in "".join(plan.blockers)
+

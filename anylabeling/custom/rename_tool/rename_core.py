@@ -82,6 +82,7 @@ import posixpath
 import re
 import stat
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -123,6 +124,7 @@ PART_SUFFIX = ".part"
 BACKUP_DEFAULT_SUFFIX = "_backup"
 BACKUP_FALLBACK_FORMAT = "{stem}_{index}{suffix}"
 STAGING_PREFIX = ".xal-rename-"
+_STAGE_PROGRESS_EVERY = 64
 METHOD_IMAGE = zipfile.ZIP_STORED
 METHOD_OTHER = zipfile.ZIP_DEFLATED
 
@@ -247,7 +249,11 @@ class RenamePlan:
 
         An item whose json is missing from the folder (the B1 blocker)
         contributes its image only: the phantom json name is never part
-        of the plan, and never counted either.
+        of the plan, and never counted either. The missing json is
+        recognized by the item error, not by one isfile call per item:
+        the scan already established which pairs are complete, and a
+        json that vanishes later makes check_entry_names report a
+        ghost instead of a silent omission.
         """
 
         pairs: List[Tuple[str, str]] = []
@@ -255,7 +261,7 @@ class RenamePlan:
             pairs.append((name, name))
         for item in self.items:
             pairs.append((item.image_name, item.image_entry_name()))
-            if osp.isfile(osp.join(self.directory, item.json_name)):
+            if item.error != "缺少同名 json":
                 pairs.append((item.json_name, item.json_entry_name()))
         return pairs
 
@@ -590,13 +596,23 @@ def _cleanable_jsons(
 def plan_directory(
     directory: str,
     progress: Optional[Callable[[int, int, str], None]] = None,
+    workers: int = 1,
 ) -> RenamePlan:
     """Scan the top level of directory and build the rename plan.
 
     Nothing is written and nothing is renamed: this is a read only
     pass that enumerates the folder, pairs the files and reads the
-    labels. progress(done, total, message) is called once per pair and
-    once more with message "Done" when the scan finished.
+    labels. progress(done, total, message) is called once per pair,
+    in natural order, and once more with message "Done" when the scan
+    finished.
+
+    workers > 1 reads that many label files at a time and still
+    consumes their results in natural order, so the plan and the
+    progress sequence do not depend on the thread count. Reading the
+    labels is IO bound - on Windows each first read pays for the
+    antivirus scan - which is why parallel reads can be an order of
+    magnitude faster. The progress callback always runs on the
+    calling thread, not in a worker.
     """
 
     plan = RenamePlan(directory=directory)
@@ -659,33 +675,68 @@ def plan_directory(
     bad_json: List[str] = []
     items: List[RenameItem] = []
     missing: List[str] = []
-    for stem in sorted(images, key=natural_key):
+    stems = sorted(images, key=natural_key)
+
+    def _read_label(stem: str) -> Tuple[str, str]:
+        json_name = labels.get(stem)
+        if json_name is None:
+            return "", ""
+        return dominant_label(osp.join(directory, json_name))
+
+    def _consume(
+        stem: str, lookup: Callable[[str], Tuple[str, str]]
+    ) -> None:
+        nonlocal done
         image_name = images[stem]
         json_name = labels.get(stem)
         done += 1
         if progress is not None:
             progress(done, total, image_name)
         if json_name is None:
-            item = RenameItem(
+            items.append(
+                RenameItem(
+                    stem=stem,
+                    image_name=image_name,
+                    json_name=stem + ".json",
+                    error="缺少同名 json",
+                )
+            )
+            missing.append(image_name)
+            return
+        label, error = lookup(stem)
+        items.append(
+            RenameItem(
                 stem=stem,
                 image_name=image_name,
-                json_name=stem + ".json",
-                error="缺少同名 json",
+                json_name=json_name,
+                label=label,
+                error=error,
             )
-            items.append(item)
-            missing.append(image_name)
-            continue
-        label, error = dominant_label(osp.join(directory, json_name))
-        item = RenameItem(
-            stem=stem,
-            image_name=image_name,
-            json_name=json_name,
-            label=label,
-            error=error,
         )
-        items.append(item)
         if error:
             bad_json.append(json_name)
+
+    wanted = max(1, int(workers or 1))
+    if wanted > 1 and total > 1:
+        with ThreadPoolExecutor(
+            max_workers=min(wanted, total)
+        ) as pool:
+            futures = {}
+            for stem in stems:
+                json_name = labels.get(stem)
+                if json_name is None:
+                    continue
+                futures[stem] = pool.submit(
+                    dominant_label, osp.join(directory, json_name)
+                )
+            for stem in stems:
+                _consume(
+                    stem,
+                    lambda target: futures[target].result(),
+                )
+    else:
+        for stem in stems:
+            _consume(stem, _read_label)
 
     item_names = set()
     for item in items:
@@ -841,18 +892,21 @@ def _top_level_files(directory: str) -> Optional[List[str]]:
     """Return the top level file names of directory, None when unreadable.
 
     A name counts as a file unless it is a directory, which is the same
-    predicate plan_directory uses while it scans.
+    predicate plan_directory uses while it scans. os.scandir answers
+    the directory bit from the enumeration itself, so this does not pay
+    one stat call per entry; the display asks for the counters on every
+    suffix edit of a large folder.
     """
 
     try:
-        names = os.listdir(directory)
+        with os.scandir(directory) as entries:
+            return [
+                entry.name
+                for entry in entries
+                if not entry.is_dir(follow_symlinks=True)
+            ]
     except OSError:
         return None
-    result: List[str] = []
-    for name in names:
-        if not _is_dir(osp.join(directory, name)):
-            result.append(name)
-    return result
 
 
 def check_entry_names(plan: RenamePlan) -> List[str]:
@@ -1156,6 +1210,7 @@ def result_plan(
 def apply_renames(
     plan: RenamePlan,
     progress: Optional[Callable[[int, int, str, str], None]] = None,
+    stage_progress: Optional[Callable[[int, int], None]] = None,
 ) -> Dict[str, object]:
     """Rename the planned files inside the source folder itself.
 
@@ -1180,6 +1235,14 @@ def apply_renames(
 
     progress(done, total, source_name, target_name) is called once per
     renamed file, then once more as progress(total, total, "Done", "").
+    stage_progress(done, total) is called at the start of the staging
+    pass, then after every _STAGE_PROGRESS_EVERY staged files and once
+    when the pass is complete; total is 2 * len(items). It exists so a
+    caller can keep its event loop alive: the whole folder is staged
+    before anything reaches a target name, and a large staging pass
+    would otherwise freeze the window right after the backup finished.
+    Pumping once per file would spend more time on the UI than on the
+    moves.
     """
 
     if plan.blocked():
@@ -1204,6 +1267,10 @@ def apply_renames(
         staged_jsons: Dict[str, str] = {}
         used: set = set()
         counter = 0
+        total_stage = 2 * len(items)
+        staged = 0
+        if stage_progress is not None and total_stage:
+            stage_progress(0, total_stage)
         for item in items:
             for source_name, table in (
                 (item.image_name, staged_images),
@@ -1215,6 +1282,12 @@ def apply_renames(
                 )
                 _move(source, staging)
                 table[source_name] = staging
+                staged += 1
+                if stage_progress is not None and (
+                    staged % _STAGE_PROGRESS_EVERY == 0
+                    or staged == total_stage
+                ):
+                    stage_progress(staged, total_stage)
         total = 2 * len(items)
         done = 0
         for item in items:

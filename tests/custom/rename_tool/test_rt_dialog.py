@@ -418,6 +418,39 @@ class TestParseOutput:
             "共 5 个文件：图片 2、成对 json 1、其他 1、忽略 1（原样镜像 1）"
         )
 
+    def test_scan_reads_labels_in_parallel(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        calls = []
+        original = rt_dialog.rename_core.plan_directory
+
+        def _record(*args, **kwargs):
+            calls.append(kwargs)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(
+            rt_dialog.rename_core, "plan_directory", _record
+        )
+        _dialog(data)
+        assert calls
+        assert calls[0]["workers"] == rt_dialog.SCAN_WORKERS
+
+    def test_display_is_capped_to_the_last_blocks(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        make_pair(data, "b", "person")
+        monkeypatch.setattr(rt_dialog, "DISPLAY_MAX_BLOCKS", 3)
+        dialog = _dialog(data)
+        assert len(dialog.log_lines()) == 7
+        assert dialog.log.blockCount() == 3
+        assert dialog.log.toPlainText().splitlines() == (
+            dialog.log_lines()[-3:]
+        )
+
     def test_ignored_line_reports_the_count_only(self, rt_parent):
         _parent, data = rt_parent
         make_pair(data, "a", "person")
@@ -746,7 +779,7 @@ class TestExecute:
         _capture(monkeypatch, "warning")
         dialog = _dialog(data)
 
-        def _boom(_plan, progress=None):
+        def _boom(_plan, progress=None, stage_progress=None):
             raise core.RenameError("坏了")
 
         monkeypatch.setattr(rt_dialog.rename_core, "apply_renames", _boom)
@@ -766,13 +799,35 @@ class TestExecute:
             "person_1.json",
         ]
 
+    def test_run_pumps_the_staging_pass(self, rt_parent, monkeypatch):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        _capture(monkeypatch, "information")
+        dialog = _dialog(data)
+        seen = {}
+        original = rt_dialog.rename_core.apply_renames
+
+        def _record(plan, progress=None, stage_progress=None):
+            seen["stage"] = stage_progress
+            return original(
+                plan,
+                progress=progress,
+                stage_progress=stage_progress,
+            )
+
+        monkeypatch.setattr(
+            rt_dialog.rename_core, "apply_renames", _record
+        )
+        assert dialog.execute() is not None
+        assert callable(seen["stage"])
+
     def test_scan_failure_is_reported(self, rt_parent, monkeypatch):
         _parent, data = rt_parent
         _dataset(data)
         seen = _capture(monkeypatch, "warning")
         dialog = _dialog(data)
 
-        def _boom(_directory, progress=None):
+        def _boom(_directory, progress=None, workers=None):
             raise core.RenameError("目录读不了")
 
         monkeypatch.setattr(
@@ -996,6 +1051,7 @@ class TestSuffix:
         )
         dialog = _dialog(source)
         dialog.suffix_edit.setText(suffix)
+        dialog.flush_suffix()
         return dialog
 
     def test_field(self, qapp):
@@ -1160,7 +1216,43 @@ class TestSuffix:
         dialog = self._with_suffix(data, "春勤", monkeypatch)
         assert any("_春勤_" in line for line in _lines(dialog))
         dialog.suffix_edit.setText("")
+        dialog.flush_suffix()
         lines = _lines(dialog)
         assert "a.jpg -> person_1.jpg" in lines
         assert not any("_春勤_" in line for line in lines)
+
+    def test_suffix_edit_is_debounced_until_the_timer_fires(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        monkeypatch.setattr(
+            rt_dialog.rename_core, "today_stamp", lambda: "20261128"
+        )
+        dialog = _dialog(data)
+        dialog.suffix_edit.setText("春勤")
+        assert dialog._suffix_timer.isActive() is True
+        assert "a.jpg -> person_1.jpg" in _lines(dialog)
+        dialog.flush_suffix()
+        assert (
+            "a.jpg -> person_1_春勤_20261128sf.jpg" in _lines(dialog)
+        )
+
+    def test_execute_applies_a_pending_suffix_edit(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        _capture(monkeypatch, "information")
+        monkeypatch.setattr(
+            rt_dialog.rename_core, "today_stamp", lambda: "20261128"
+        )
+        dialog = _dialog(data)
+        dialog.suffix_edit.setText("春勤")
+        assert "a.jpg -> person_1.jpg" in _lines(dialog)
+        assert dialog.execute() is not None
+        assert sorted(os.listdir(data)) == [
+            "person_1_春勤_20261128sf.jpg",
+            "person_1_春勤_20261128sf.json",
+        ]
 

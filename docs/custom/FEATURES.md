@@ -1208,13 +1208,15 @@ json**：用本次结果的旧标签与目标名直接重建计划
 `_<后缀>_<YYYYMMDD>sf`，即使原名已符合 `<主分类>_<序号>` 也照样加块；已经带
 `_<后缀>_<日期>sf` 块的文件保留该块不变，只重算前面的 `<主分类>_<序号>`。
 后缀含下划线、非法文件名字符或两个连续点时，显示器打印「后缀不可用」并禁用主按钮。
+大目录的首次解析、改后缀与收尾都有针对性的响应性处理：标签并行读取、显示器
+一次性写入、成功路径不重读 json、暂存阶段分段泵事件。
 
 ### 代码与体量
 
-`anylabeling/custom/rename_tool/`（4 个文件 2584 行：`rename_core.py`
-规则、备份、清理与原地改名 1366 行、`dialog.py` Qt 层 1116 行、`launcher.py`
-惰性启动 33 行、`__init__.py` 导出 69 行）；测试 `tests/custom/rename_tool/`
-（11 个文件 4420 行、377 个用例）。
+`anylabeling/custom/rename_tool/`（4 个文件 2731 行：`rename_core.py`
+规则、备份、清理与原地改名 1439 行、`dialog.py` Qt 层 1187 行、`launcher.py`
+惰性启动 33 行、`__init__.py` 导出 72 行）；测试 `tests/custom/rename_tool/`
+（11 个文件 4583 行、386 个用例）。
 
 ### 入口符号
 
@@ -1251,6 +1253,10 @@ json**：用本次结果的旧标签与目标名直接重建计划
   `IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")`，大小写不敏感；
   `<stem><ext>` 与 `<stem>.json` 按 stem 精确同名配对（stem 区分
   大小写）；目录项按自然排序（`1.jpg` < `2.jpg` < `10.jpg`）。
+  标签读取由 `plan_directory(..., workers=N)` 用 `SCAN_WORKERS = 8` 的
+  线程池并行读取（首次读每个 json 都要过杀软扫描，并行可快一个数量级），
+  但结果仍在**主线程按自然顺序**消费、`plan.items` 顺序不变，进度回调仍是
+  主线程、每对一次（`(1,N)…(N,N)` + `Done`）；`workers=1` 是旧行为。
 - **R2 主标签与清洗**：`shapes` 里出现次数最多的 label（并列取先出现者）；
   `shapes` 为空或全部没有 label → `background`；标签先做
   `sanitize_label`（连续非法字符 `\/:*?"<>|` 折成单个下划线 →
@@ -1306,10 +1312,11 @@ json**：用本次结果的旧标签与目标名直接重建计划
   `ZIP_STORED`，其余 `ZIP_DEFLATED`，`allowZip64=True`，
   不写目录条目。
 - **R10 惰性单实例 + 主线程**：`launch_rename_tool(parent)` 内延迟 import
-  对话框，复用 `parent._rename_tool_dialog`；扫描、备份与改名都在主线程
-  完成，`QCoreApplication.processEvents()` 驱动进度、期间
-  `dialog.setEnabled(False)`，**不引入线程、不提供取消**（取消备份会留下
-  `.part`，取消改名会留下半完成目录）。
+  对话框，复用 `parent._rename_tool_dialog`；只读的标签文件由
+  `SCAN_WORKERS = 8` 线程池并行读取，计划构建与进度回调仍在主线程且顺序
+  不变；备份与改名在主线程完成，`QCoreApplication.processEvents()` 驱动
+  进度、期间 `dialog.setEnabled(False)`，**不引入会改文件的线程、不提供
+  取消**（取消备份会留下 `.part`，取消改名会留下半完成目录）。
 - **R11 交互（只读显示器 + 选择即解析 + 一键备份并重命名）**：
   `setAcceptDrops(True)`；`dragEnterEvent` /
   `dragMoveEvent` 走同一辅助方法，只在拖入项里有文件夹时接受；
@@ -1333,7 +1340,9 @@ json**：用本次结果的旧标签与目标名直接重建计划
   源目录非空、`export_dir(源)` 非空、`self._plan is not None and not
   self._plan.blocked()`、`self._plan.valid_items()` 非空（没有待改名
   项就不执行）、不在忙碌中；`_refresh_actions()` 是唯一出口。显示器逐行
-  输出（行顺序固定、不折叠、不列 ignored 名字）：①汇总行「共 N 个文件：图片 i、
+  输出（行顺序固定、不折叠、不列 ignored 名字；一次 `setPlainText` 写入并把
+  可见行截到最近 `DISPLAY_MAX_BLOCKS` 行，`self._lines` 仍保留全量，大目录
+  解析/改后缀不会逐行 append 卡顿）：①汇总行「共 N 个文件：图片 i、
   成对 json j、其他 o、忽略 k（原样镜像 m）」；②忽略行（只数量）；③阻塞时「发现
   N 处阻塞，不能重命名，未写入任何文件（含 .part）：」+ B1 明细「图片缺少同名
   json（N 张）：」与每行一个文件名 + 「其他问题：」与每行一条；④无阻塞时「待改名
@@ -1381,7 +1390,10 @@ json**：用本次结果的旧标签与目标名直接重建计划
   是最终兜底。`check_entry_names` 在动任何文件前再跑
   一次，目录在解析后新增/删除文件会被拒绝。`progress(done, total, source,
   target)` 每个改名文件回调一次，终止回调
-  `progress(total, total, "Done", "")`；没有待改名项时不回调。返回 dict
+  `progress(total, total, "Done", "")`；没有待改名项时不回调。暂存阶段另有
+  `stage_progress(done, total)`：开始时一次、每 `_STAGE_PROGRESS_EVERY = 64`
+  个暂存文件一次、结束时一次（dialog 用它推进度条 + `processEvents`，避免
+  整段暂存没有一个消息泵导致窗口「未响应」）。返回 dict
   含 `renamed`（改名的文件数）/ `renamed_items` /
   `kept`（保持原名的图片+json 数，不含 mirrored）/ `mirrored` /
   `ignored` / `moves` / `read_only_cleared`（本次清掉只读属性的 json 目标名
@@ -1415,7 +1427,10 @@ json**：用本次结果的旧标签与目标名直接重建计划
   `_<suffix>_<8 位数字>sf`，suffix token 不含 `_`，base 用与 `COMPLIANT`
   相同的贪心 label 规则匹配 `^.+_[1-9][0-9]*$`；不满足（外部工具写入的含
   `_` 后缀、日期非 8 位、base 无序号）就按普通 stem 处理。空后缀 = 完全旧
-  的命名与 already 行为；后缀输入不持久化。
+  的命名与 already 行为；后缀输入不持久化。输入框 `textChanged` 只启动
+  150ms 单次定时器（`SUFFIX_DEBOUNCE_MS`），停止输入后才重算/重绘；
+  `execute()` 先 `flush_suffix()` 强制应用，所以点按钮前刚输入的后缀不会
+  丢；`_clear_display()` 会停掉定时器。
 - **例子**（`tests/custom/rename_tool/test_rt_plan.py` 逐条断言，与旧版
   一致）：
   - E1 `a.jpg`+`a.json`(person) → `person_1.jpg` / `person_1.json`（rename）
@@ -1439,7 +1454,7 @@ json**：用本次结果的旧标签与目标名直接重建计划
 ### 测试
 
 `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -p no:cacheprovider tests/custom/rename_tool -v`
-（用仓库根下的 .venv/bin/python 跑；需 PyQt6；本工作区收集 377 个用例：375 通过，
+（用仓库根下的 .venv/bin/python 跑；需 PyQt6；本工作区收集 386 个用例：384 通过，
 2 条在大小写不敏感文件系统（Windows）上环境性失败——`test_rt_blockers.py::`
 `TestB5StemCollision::test_two_json` 与 `test_rt_plan.py::TestPlanStats::`
 `test_case_variant_json_without_image_stays_classified`，改动前基线同样失败）。
@@ -1499,8 +1514,9 @@ json**：用本次结果的旧标签与目标名直接重建计划
   `test_target_collides_with_kept_name_of_an_unresolved_item`。
   健康目录里撞不上：already 项的编号会进 `reserved`，mirrored 里出现图片
   形状的名字必是 B5，两者都已经先阻塞——所以这条检查现在是纵深防御。
-- 扫描、备份与改名都在主线程：几千个文件的大目录会在解析时短暂卡住界面，靠进度条 +
-  `processEvents` 维持响应，不提供取消（取消会留下用户看不见的
+- 只读的标签读取用 8 个线程并行，备份与改名仍在主线程：几千个文件的大目录
+  首次解析不再逐文件卡顿，但仍取决于磁盘/杀软速度；备份、删除、暂存与改名都
+  分段 `processEvents` 维持响应，不提供取消（取消会留下用户看不见的
   `.part` 或半完成改名）。
 - 阻塞不弹窗（裁决 1）：只有显示器首行 + 状态栏 + 禁用按钮；备份 / 改名失败仍然弹窗。
 - 后缀日期取**解析当天**：跨天再跑已带后缀的文件不会改日期；只有没有后缀块的

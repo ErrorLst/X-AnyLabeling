@@ -424,3 +424,27 @@ class TestCounters:
         assert result["mirrored"] == 1
         assert result["ignored"] == 1
         assert result["directory"] == rt_dataset
+
+class TestStageProgress:
+    """The staging pass reports every move so the caller can pump."""
+
+    def test_stage_progress_precedes_the_renames(self, rt_dataset):
+        make_pair(rt_dataset, "a", "person")
+        make_pair(rt_dataset, "b", "person")
+        plan = _plan(rt_dataset)
+        staged = []
+        renamed = []
+        core.apply_renames(
+            plan,
+            progress=lambda *args: renamed.append(args),
+            stage_progress=lambda *args: staged.append(args),
+        )
+        assert staged == [(0, 4), (4, 4)]
+        assert [entry[:3] for entry in renamed[:4]] == [
+            (1, 4, "a.jpg"),
+            (2, 4, "a.json"),
+            (3, 4, "b.jpg"),
+            (4, 4, "b.json"),
+        ]
+        assert renamed[-1] == (4, 4, "Done", "")
+

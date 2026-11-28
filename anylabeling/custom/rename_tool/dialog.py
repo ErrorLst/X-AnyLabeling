@@ -24,6 +24,9 @@ orphan json files a run would delete, the blockers with the name of
 every image that misses its json, or the mapping of every file that
 has to be renamed. Nothing else is printed: a file that keeps its
 name is only counted in the closing summary, never listed by name.
+The lines are written with one setPlainText call and capped to the last
+DISPLAY_MAX_BLOCKS lines, so a plan with ten thousand pending lines
+does not stall the window.
 
 The window carries one optional text field: a suffix. When it is
 not empty, an image/json pair without a suffix block becomes
@@ -50,13 +53,20 @@ with the progress bar, because its rollback may be partial. Either
 way the second click on an already renamed folder finds nothing to do
 and is disabled.
 
-No thread is used: the scan, the backup and the rename run on the main
-thread with QCoreApplication.processEvents driving the progress bar,
-exactly like the export progress of the model validation dialog. The
-window is disabled while that happens, so no reentry is possible, and
-there is no cancel button: a cancelled backup would leave a .part file
-whose state the user cannot see, and a cancelled rename would leave a
-half renamed folder.
+No worker owns the window. The scan reads the label files with a
+small thread pool (SCAN_WORKERS) and consumes their results on the
+main thread in natural order: a first read pays for the antivirus
+scan on Windows, so parallel reads turn a minutes long initial parse
+into seconds without changing the plan or the progress sequence. The
+backup and the rename stay on the main thread with
+QCoreApplication.processEvents driving the progress bar, exactly like
+the export progress of the model validation dialog; the rename
+staging pass and the backup close have their own pump callbacks, so
+no pass runs for long without a message. The window is disabled while
+that happens, so no reentry is possible, and there is no cancel
+button: a cancelled backup would leave a .part file whose state the
+user cannot see, and a cancelled rename would leave a half renamed
+folder.
 """
 
 from __future__ import annotations
@@ -102,6 +112,9 @@ SUFFIX_HINT_FORMAT = (
     "（已带后缀的文件只改前面的分类标记）"
 )
 SUFFIX_ERROR_FORMAT = "后缀不可用：%s（修正后才能重命名）"
+
+SCAN_WORKERS = 8
+SUFFIX_DEBOUNCE_MS = 150
 
 LOG_PLACEHOLDER = "选择或拖入一个数据集目录后开始解析…"
 SOURCE_NEEDED_TEXT = "请先选择源目录。"
@@ -222,6 +235,10 @@ class RenameDialog(QtWidgets.QDialog):
         self._name_problems = []
         self._rename_total = 0
         self._rename_done = 0
+        self._suffix_timer = QtCore.QTimer(self)
+        self._suffix_timer.setSingleShot(True)
+        self._suffix_timer.setInterval(SUFFIX_DEBOUNCE_MS)
+        self._suffix_timer.timeout.connect(self._apply_suffix)
         self.setWindowTitle(WINDOW_TITLE)
         self.resize(*WINDOW_SIZE)
         self.setAcceptDrops(True)
@@ -454,6 +471,7 @@ class RenameDialog(QtWidgets.QDialog):
         self._name_problems = []
         self._rename_total = 0
         self._rename_done = 0
+        self._suffix_timer.stop()
         self.log.clear()
         self.progress.hide()
         self.status_bar.clearMessage()
@@ -497,12 +515,41 @@ class RenameDialog(QtWidgets.QDialog):
         return plan
 
     def _on_suffix_changed(self, _text=""):
-        """Re-resolve and redraw the plan as the suffix is typed.
+        """Schedule the suffix edit while the user is still typing.
+
+        Re-resolving and redrawing the whole pending list is cheap in
+        absolute terms but not free on a folder with ten thousand
+        files; typing a suffix with an input method would otherwise
+        pay for it once per composition step. The timer coalesces
+        those steps into one redraw.
+        """
+
+        if self._busy:
+            return None
+        if self._plan is None:
+            self._refresh_actions()
+            return None
+        self._suffix_timer.start()
+        return None
+
+    def flush_suffix(self):
+        """Apply the pending suffix edit right now.
+
+        execute() calls this before it reads the plan, so a suffix
+        typed just before the click can never be missed. The tests use
+        it too, because they do not run an event loop.
+        """
+
+        if self._suffix_timer.isActive():
+            self._suffix_timer.stop()
+            self._apply_suffix()
+
+    def _apply_suffix(self):
+        """Re-resolve the current plan and redraw the display.
 
         Nothing is read from disk again: the labels of the current
         plan are reused, only the target names change. The display is
-        rebuilt from scratch because its pending lines name those
-        targets.
+        rebuilt because its pending lines name those targets.
         """
 
         if self._busy:
@@ -512,8 +559,6 @@ class RenameDialog(QtWidgets.QDialog):
             self._refresh_actions()
             return None
         self._resolve_plan(plan)
-        self._lines = []
-        self.log.clear()
         self._render_plan(plan)
         self._refresh_actions()
         return plan
@@ -554,7 +599,9 @@ class RenameDialog(QtWidgets.QDialog):
         self.setEnabled(False)
         try:
             plan = rename_core.plan_directory(
-                directory, progress=self._scan_progress
+                directory,
+                progress=self._scan_progress,
+                workers=SCAN_WORKERS,
             )
             self._resolve_plan(plan)
         except rename_core.RenameError as error:
@@ -608,7 +655,9 @@ class RenameDialog(QtWidgets.QDialog):
             return None
         try:
             plan = rename_core.plan_directory(
-                directory, progress=self._scan_progress
+                directory,
+                progress=self._scan_progress,
+                workers=SCAN_WORKERS,
             )
             self._resolve_plan(plan)
         except rename_core.RenameError:
@@ -648,8 +697,13 @@ class RenameDialog(QtWidgets.QDialog):
     def _render_plan(self, plan):
         """Print every line of one parsed plan into the display."""
 
-        for line in self._plan_lines(plan):
-            self._append_line(line)
+        lines = self._plan_lines(plan)
+        self._lines = list(lines)
+        visible = lines
+        if len(visible) > DISPLAY_MAX_BLOCKS:
+            visible = visible[-DISPLAY_MAX_BLOCKS:]
+        self.log.setPlainText("\n".join(visible))
+        self.log.moveCursor(QtGui.QTextCursor.MoveOperation.Start)
         if self._suffix_error:
             self.status_bar.showMessage(
                 SUFFIX_ERROR_FORMAT % self._suffix_error
@@ -784,9 +838,7 @@ class RenameDialog(QtWidgets.QDialog):
         pairs = []
         for item in plan.valid_items():
             pairs.append((item.image_name, item.target_image_name()))
-            json_name = item.json_name
-            if osp.isfile(osp.join(plan.directory, json_name)):
-                pairs.append((json_name, item.target_json_name()))
+            pairs.append((item.json_name, item.target_json_name()))
         return pairs
 
     # ------------------------------------------------------------ 执行
@@ -814,6 +866,7 @@ class RenameDialog(QtWidgets.QDialog):
         if not out_dir:
             self._warn(NO_PARENT_TEXT)
             return None
+        self.flush_suffix()
         if self._plan is None:
             self._warn(PLAN_MISSING_TEXT)
             return None
@@ -879,7 +932,9 @@ class RenameDialog(QtWidgets.QDialog):
             self.progress.setValue(0)
             self.status_bar.showMessage("正在重命名：%s" % plan.directory)
             result = rename_core.apply_renames(
-                plan, progress=self._rename_progress
+                plan,
+                progress=self._rename_progress,
+                stage_progress=self._stage_progress,
             )
         except Exception as error:  # noqa: BLE001
             self._finish_write_log(
@@ -923,6 +978,8 @@ class RenameDialog(QtWidgets.QDialog):
         """Drive the progress bar while the backup is written."""
 
         if message == "Done":
+            self.status_bar.showMessage("正在关闭备份…")
+            QtCore.QCoreApplication.processEvents()
             return None
         self.progress.show()
         self.progress.setRange(0, max(int(total), 1))
@@ -932,6 +989,20 @@ class RenameDialog(QtWidgets.QDialog):
         )
         QtCore.QCoreApplication.processEvents()
         return None
+
+    def _stage_progress(self, done: int, total: int):
+        """Drive the bar while every file is moved to its staging name.
+
+        apply_renames stages the whole folder before the first rename
+        callback fires, so without this pump a large folder would
+        freeze the window right after the backup finished.
+        """
+
+        self.progress.show()
+        self.progress.setRange(0, max(int(total), 1))
+        self.progress.setValue(int(done))
+        self.status_bar.showMessage("正在暂存：%d/%d" % (done, total))
+        QtCore.QCoreApplication.processEvents()
 
     def _delete_progress(self, done: int, total: int, message: str):
         """Drive the bar while the cleanable orphan json files go."""

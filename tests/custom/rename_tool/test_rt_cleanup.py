@@ -436,7 +436,7 @@ class TestCleanupDialog:
         _capture(monkeypatch, "warning")
         dialog = _dialog(data)
 
-        def _boom(_plan, progress=None):
+        def _boom(_plan, progress=None, stage_progress=None):
             raise core.RenameError("坏了")
 
         monkeypatch.setattr(

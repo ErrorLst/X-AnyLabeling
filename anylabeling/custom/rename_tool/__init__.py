@@ -53,10 +53,13 @@ whose stem carries another top level item of any other extension
 blocked plan writes nothing at all - not even the .part file of the
 backup.
 
-No thread is used. The scan, the backup and the rename run on the main
-thread with QCoreApplication.processEvents driving the progress bar,
+The scan reads label files with a small thread pool and builds the
+plan on the main thread in natural order; the backup and the rename
+run on the main thread with QCoreApplication.processEvents driving
+the progress bar (the staging pass and the backup close pump too),
 while the dialog is disabled so no reentry is possible; there is no
-cancel button either, which keeps the folder and the backup consistent.
+cancel button either, which keeps the folder and the backup
+consistent.
 """
 
 from .dialog import RenameDialog, install_rename_tool
