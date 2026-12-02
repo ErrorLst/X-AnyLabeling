@@ -18,18 +18,26 @@ STAMP = "202611291827"
 SUFFIX = "春勤"
 
 
-def _plan(root, suffix="", time_stamp=STAMP):
+def _plan(root, suffix="", time_stamp=STAMP, force_suffix=False):
     """Scan root and resolve the targets with one minute stamp."""
 
     return core.resolve_targets(
-        core.plan_directory(root), suffix=suffix, time_stamp=time_stamp
+        core.plan_directory(root),
+        suffix=suffix,
+        time_stamp=time_stamp,
+        force_suffix=force_suffix,
     )
 
 
-def _item(root, name, suffix="", time_stamp=STAMP):
+def _item(root, name, suffix="", time_stamp=STAMP, force_suffix=False):
     """Return the item whose image is name."""
 
-    plan = _plan(root, suffix=suffix, time_stamp=time_stamp)
+    plan = _plan(
+        root,
+        suffix=suffix,
+        time_stamp=time_stamp,
+        force_suffix=force_suffix,
+    )
     for item in plan.items:
         if item.image_name == name:
             return item
@@ -381,4 +389,99 @@ class TestResultPlan:
             "person_2_春勤_202611291827sf.jpg",
         ]
         assert core.check_entry_names(fresh) == []
+
+class TestForceSuffix:
+    """force_suffix rewrites or removes an existing suffix block."""
+
+    def test_existing_block_is_rewritten(self, rt_dataset):
+        make_pair(rt_dataset, "person_1_春勤_20251231sf", "person")
+        item = _item(
+            rt_dataset,
+            "person_1_春勤_20251231sf.jpg",
+            suffix="冬勤",
+            force_suffix=True,
+        )
+        assert item.action == core.ACTION_RENAME
+        assert item.target_stem == "person_1_冬勤_202611291827sf"
+        assert item.suffix == "冬勤"
+        assert item.suffix_time == STAMP
+
+    def test_same_suffix_updates_the_minute(self, rt_dataset):
+        make_pair(rt_dataset, "person_1_春勤_20251231sf", "person")
+        item = _item(
+            rt_dataset,
+            "person_1_春勤_20251231sf.jpg",
+            suffix=SUFFIX,
+            force_suffix=True,
+        )
+        assert item.target_stem == "person_1_春勤_202611291827sf"
+
+    def test_blank_suffix_removes_the_block(self, rt_dataset):
+        make_pair(rt_dataset, "person_1_春勤_202611291827sf", "person")
+        item = _item(
+            rt_dataset,
+            "person_1_春勤_202611291827sf.jpg",
+            suffix="",
+            force_suffix=True,
+        )
+        assert item.action == core.ACTION_RENAME
+        assert item.target_stem == "person_1"
+        assert item.suffix == ""
+        assert item.suffix_time == ""
+
+    def test_blank_suffix_keeps_a_plain_name(self, rt_dataset):
+        make_pair(rt_dataset, "person_1", "person")
+        item = _item(
+            rt_dataset, "person_1.jpg", suffix="", force_suffix=True
+        )
+        assert item.action == core.ACTION_ALREADY
+        assert item.target_stem == "person_1"
+
+    def test_force_relabels_with_the_new_label(self, rt_dataset):
+        make_pair(rt_dataset, "a_5_春勤_202611291827sf", "dog")
+        item = _item(
+            rt_dataset,
+            "a_5_春勤_202611291827sf.jpg",
+            suffix="冬勤",
+            force_suffix=True,
+        )
+        assert item.target_stem == "dog_1_冬勤_202611291827sf"
+
+    def test_force_adds_a_block_to_a_plain_pair(self, rt_dataset):
+        make_pair(rt_dataset, "a", "person")
+        item = _item(
+            rt_dataset, "a.jpg", suffix=SUFFIX, force_suffix=True
+        )
+        assert item.target_stem == "person_1_春勤_202611291827sf"
+
+    def test_force_keeps_the_same_minute_still(self, rt_dataset):
+        make_pair(rt_dataset, "person_1_春勤_202611291827sf", "person")
+        item = _item(
+            rt_dataset,
+            "person_1_春勤_202611291827sf.jpg",
+            suffix=SUFFIX,
+            force_suffix=True,
+        )
+        assert item.action == core.ACTION_ALREADY
+
+    def test_force_next_minute_rewrites_again(self, rt_dataset):
+        make_pair(rt_dataset, "person_1_春勤_202611291827sf", "person")
+        item = _item(
+            rt_dataset,
+            "person_1_春勤_202611291827sf.jpg",
+            suffix=SUFFIX,
+            time_stamp="202611291828",
+            force_suffix=True,
+        )
+        assert item.action == core.ACTION_RENAME
+        assert item.target_stem == "person_1_春勤_202611291828sf"
+
+    def test_force_blank_normalizes_the_raw_label(self, rt_dataset):
+        make_pair(rt_dataset, "person__1", "person")
+        item = _item(
+            rt_dataset, "person__1.jpg", suffix="", force_suffix=True
+        )
+        assert item.action == core.ACTION_RENAME
+        assert item.target_stem == "person_1"
+
 

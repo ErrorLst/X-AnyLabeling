@@ -23,9 +23,11 @@ compliant already - while a pair that already carries that block
 keeps its suffix and its time and has only the leading <label>_<n>
 recomputed. The time stamp is the local minute the main button is
 pressed, so one run shares one stamp; a legacy 8 digit date block is
-preserved the same way. An unusable suffix (an underscore, an
-illegal file name character, two dots) is reported in the display and
-disables the run.
+preserved the same way. A "force suffix" checkbox overrides that
+preservation: every pair then takes the suffix field and the click
+minute, or loses its block when the field is blank. An unusable
+suffix (an underscore, an illegal file name character, two dots) is
+reported in the display and disables the run.
 
 Modules:
 

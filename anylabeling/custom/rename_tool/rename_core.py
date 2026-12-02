@@ -790,6 +790,7 @@ def resolve_targets(
     plan: RenamePlan,
     suffix: str = "",
     time_stamp: Optional[str] = None,
+    force_suffix: bool = False,
 ) -> RenamePlan:
     """Compute the target stem and the action of every item.
 
@@ -801,7 +802,11 @@ def resolve_targets(
     that has one keeps it, whatever suffix the run asks for, and an
     item without one takes the run suffix, which is appended even to
     a name that is compliant already. A legacy 8 digit date block is
-    preserved the same way. The run suffix and the 12 digit minute
+    preserved the same way. When force_suffix is true the existing
+    block is replaced instead: every item takes the run suffix and
+    the run minute - or loses its block when the suffix is blank - so
+    a folder renamed with a wrong suffix, or with a stale minute, can
+    be rewritten on purpose. The run suffix and the 12 digit minute
     stamp are validated here; an unusable value raises RenameError
     instead of producing a plan. A target name colliding with a kept
     name appends one blocker.
@@ -858,14 +863,21 @@ def resolve_targets(
             reserved[item.label] = numbers
             next_number[item.label] = number + 1
         block = existing_block.get(id(item))
-        if block is None and clean_suffix:
+        if force_suffix:
+            block = (clean_suffix, stamp) if clean_suffix else None
+        elif block is None and clean_suffix:
             block = (clean_suffix, stamp)
         item.suffix = block[0] if block is not None else ""
         item.suffix_time = block[1] if block is not None else ""
         target = compose_stem(
             item.label, number, item.suffix, item.suffix_time
         )
-        if block is None and not clean_suffix and id(item) in own_number:
+        if (
+            block is None
+            and not clean_suffix
+            and not force_suffix
+            and id(item) in own_number
+        ):
             target = item.stem
         item.target_stem = target
         if item.target_stem == item.stem:

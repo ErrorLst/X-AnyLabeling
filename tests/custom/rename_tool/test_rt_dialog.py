@@ -1286,3 +1286,91 @@ class TestSuffix:
             "person_1_春勤_202611291827sf.json",
         ]
 
+    def test_force_checkbox_defaults_unchecked(self, qapp):
+        dialog = rt_dialog.RenameDialog()
+        assert isinstance(
+            dialog.force_suffix_check, QtWidgets.QCheckBox
+        )
+        assert dialog.force_suffix_check.objectName() == (
+            rt_dialog.FORCE_SUFFIX_NAME
+        )
+        assert dialog.force_suffix_check.text() == (
+            rt_dialog.FORCE_SUFFIX_TEXT
+        )
+        assert dialog.force_suffix_check.isChecked() is False
+
+    def test_force_rewrites_an_existing_block(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "person_1_春勤_20251231sf", "person")
+        _capture(monkeypatch, "information")
+        monkeypatch.setattr(
+            rt_dialog.rename_core, "now_stamp", lambda: "202611291827"
+        )
+        dialog = _dialog(data)
+        dialog.suffix_edit.setText("冬勤")
+        dialog.force_suffix_check.setChecked(True)
+        dialog.flush_suffix()
+        assert (
+            "person_1_春勤_20251231sf.jpg -> "
+            "person_1_冬勤_202611291827sf.jpg" in _lines(dialog)
+        )
+        assert dialog.execute() is not None
+        assert sorted(os.listdir(data)) == [
+            "person_1_冬勤_202611291827sf.jpg",
+            "person_1_冬勤_202611291827sf.json",
+        ]
+
+    def test_force_uses_the_click_minute(self, rt_parent, monkeypatch):
+        _parent, data = rt_parent
+        make_pair(data, "person_1_春勤_20251231sf", "person")
+        _capture(monkeypatch, "information")
+        clock = {"stamp": "202611291800"}
+        monkeypatch.setattr(
+            rt_dialog.rename_core,
+            "now_stamp",
+            lambda: clock["stamp"],
+        )
+        dialog = _dialog(data)
+        dialog.suffix_edit.setText("冬勤")
+        dialog.force_suffix_check.setChecked(True)
+        dialog.flush_suffix()
+        assert any("202611291800sf" in line for line in _lines(dialog))
+        clock["stamp"] = "202611291827"
+        assert dialog.execute() is not None
+        assert sorted(os.listdir(data)) == [
+            "person_1_冬勤_202611291827sf.jpg",
+            "person_1_冬勤_202611291827sf.json",
+        ]
+
+    def test_force_blank_removes_the_block(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "person_1_春勤_202611291827sf", "person")
+        _capture(monkeypatch, "information")
+        dialog = _dialog(data)
+        dialog.force_suffix_check.setChecked(True)
+        dialog.flush_suffix()
+        lines = _lines(dialog)
+        assert any("强制清除后缀" in line for line in lines)
+        assert (
+            "person_1_春勤_202611291827sf.jpg -> person_1.jpg"
+            in lines
+        )
+        assert dialog.execute() is not None
+        assert sorted(os.listdir(data)) == [
+            "person_1.jpg",
+            "person_1.json",
+        ]
+
+    def test_force_hint_names_the_mode(self, rt_parent, monkeypatch):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        dialog = self._with_suffix(data, "春勤", monkeypatch)
+        dialog.force_suffix_check.setChecked(True)
+        dialog.flush_suffix()
+        assert any("强制后缀" in line for line in _lines(dialog))
+
+

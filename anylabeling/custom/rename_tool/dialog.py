@@ -39,10 +39,14 @@ to a pair whose name is compliant already. A pair that already ends in
 _<suffix>_<time>sf keeps that block untouched - its suffix and time
 are never rewritten, and a legacy 8 digit date block is kept too -
 and only the leading <label>_<n> is recomputed, so a second run over
-the same folder finds nothing to rename. An unusable suffix (an
-underscore, a character a file name cannot carry, two dots) is
-reported in the display and disables the run instead of being
-rewritten silently.
+the same folder finds nothing to rename. A "force suffix" checkbox
+overrides that preservation: while it is checked every item takes the
+run suffix and the click minute (or loses its block when the suffix
+field is blank), so a folder renamed with a wrong suffix can be
+rewritten on purpose; the display says which mode is active before
+the run. An unusable suffix (an underscore, a character a file name
+cannot carry, two dots) is reported in the display and disables the
+run instead of being rewritten silently.
 
 A blocked folder disables the main button instead of opening a popup,
 and the reason stays visible in the display and the status bar. A
@@ -90,6 +94,7 @@ __all__ = [
     "LOG_NAME",
     "PRIMARY_BUTTON_NAME",
     "PRIMARY_BUTTON_TEXT",
+    "FORCE_SUFFIX_NAME",
     "SUFFIX_EDIT_NAME",
     "SUFFIX_ERROR_FORMAT",
     "SUFFIX_PLACEHOLDER",
@@ -118,6 +123,20 @@ SUFFIX_HINT_FORMAT = (
     "（已带后缀的文件只改前面的分类标记）"
 )
 SUFFIX_ERROR_FORMAT = "后缀不可用：%s（修正后才能重命名）"
+
+FORCE_SUFFIX_NAME = "force_suffix"
+FORCE_SUFFIX_TEXT = "强制后缀修改"
+FORCE_SUFFIX_TOOLTIP = (
+    "勾选后，已带后缀的文件也改为 <后缀>_<点击时间>；"
+    "后缀输入为空则去掉后缀块。不勾选时保留已有后缀与时间"
+)
+FORCED_SUFFIX_HINT_FORMAT = (
+    "强制后缀：<分类>_<序号>_%s_%s%s"
+    "（已带后缀的文件也会被改写）"
+)
+FORCE_CLEAR_HINT_TEXT = (
+    "强制清除后缀：目标名 <分类>_<序号>（已带后缀的块会被去掉）"
+)
 
 SCAN_WORKERS = 8
 SUFFIX_DEBOUNCE_MS = 150
@@ -277,6 +296,11 @@ class RenameDialog(QtWidgets.QDialog):
         self.suffix_edit.setToolTip(SUFFIX_TOOLTIP)
         self.suffix_edit.textChanged.connect(self._on_suffix_changed)
         suffix_row.addWidget(self.suffix_edit, stretch=1)
+        self.force_suffix_check = QtWidgets.QCheckBox(FORCE_SUFFIX_TEXT)
+        self.force_suffix_check.setObjectName(FORCE_SUFFIX_NAME)
+        self.force_suffix_check.setToolTip(FORCE_SUFFIX_TOOLTIP)
+        self.force_suffix_check.toggled.connect(self._on_suffix_changed)
+        suffix_row.addWidget(self.force_suffix_check)
         root.addLayout(suffix_row)
 
         self.hint_label = QtWidgets.QLabel(NAME_HINT_TEXT)
@@ -489,6 +513,11 @@ class RenameDialog(QtWidgets.QDialog):
 
         return self.suffix_edit.text()
 
+    def force_suffix(self) -> bool:
+        """Return True when the force suffix checkbox is checked."""
+
+        return self.force_suffix_check.isChecked()
+
     def _resolve_plan(self, plan, time_stamp=None):
         """Resolve the targets of plan with the current suffix input.
 
@@ -512,7 +541,10 @@ class RenameDialog(QtWidgets.QDialog):
             return plan
         if not plan.blocked():
             rename_core.resolve_targets(
-                plan, suffix=suffix, time_stamp=self._time_stamp
+                plan,
+                suffix=suffix,
+                time_stamp=self._time_stamp,
+                force_suffix=self.force_suffix(),
             )
         problems = rename_core.check_entry_names(plan)
         if plan is self._check_plan:
@@ -758,6 +790,17 @@ class RenameDialog(QtWidgets.QDialog):
             lines.append(SUFFIX_ERROR_FORMAT % self._suffix_error)
             if not plan.blocked():
                 return lines
+        elif self.force_suffix():
+            if self._suffix_value:
+                lines.append(
+                    FORCED_SUFFIX_HINT_FORMAT % (
+                        self._suffix_value,
+                        self._time_stamp,
+                        rename_core.SUFFIX_MARKER,
+                    )
+                )
+            else:
+                lines.append(FORCE_CLEAR_HINT_TEXT)
         elif self._suffix_value:
             lines.append(
                 SUFFIX_HINT_FORMAT % (

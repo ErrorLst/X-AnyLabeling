@@ -26,7 +26,7 @@
 | ensure_label_file | 打开无标注图片时自动建同名空 json | `anylabeling/custom/ensure_label_file/` | `tests/custom/ensure_label_file/` | 1 个（1 行 import + 1 行调用） | 1 |
 | model_validation | 模型验证子窗口（数据集上跑推理出报告；改标注在主窗口） | `anylabeling/custom/model_validation/` | `tests/custom/model_validation/` | 5 个（import、菜单 action 定义与挂载、方法定义、方法内调用） | 1 |
 | smudge_tool | 涂抹修复：取别处纹理覆盖缺陷并撤销 | `anylabeling/custom/smudge_tool/` | `tests/custom/smudge_tool/` | 1 个（1 行 import + 1 行调用） | 5 |
-| rename_tool | 按主分类批量重命名（先打包备份 zip，再永久删除无图 json，最后在源目录内直接改名，json imagePath 同步；删除可从备份 zip 恢复；可选后缀生成 `<分类>_<序号>_<后缀>_<YYYYMMDDHHMM>sf`（点击按钮那一分钟），已带后缀只改前置分类标记） | `anylabeling/custom/rename_tool/` | `tests/custom/rename_tool/` | 1 个（1 行 import + 1 行调用） | 1 |
+| rename_tool | 按主分类批量重命名（先打包备份 zip，再永久删除无图 json，最后在源目录内直接改名，json imagePath 同步；删除可从备份 zip 恢复；可选后缀生成 `<分类>_<序号>_<后缀>_<YYYYMMDDHHMM>sf`（点击按钮那一分钟），已带后缀只改前置分类标记，可勾选「强制后缀修改」重写已有后缀） | `anylabeling/custom/rename_tool/` | `tests/custom/rename_tool/` | 1 个（1 行 import + 1 行调用） | 1 |
 | label_filter | 按标签分类过滤文件列表（Tool 菜单运行时追加，实例级包装 import_image_folder） | `anylabeling/custom/label_filter/` | `tests/custom/label_filter/` | 1 个（1 行 import + 1 行调用） | 2 |
 | crash_log | 崩溃与运行日志落盘 `~/.xanylabeling/logs/xany-*.log`（faulthandler + 异常钩子 + Qt 钩子；异常退出检测） | `anylabeling/custom/crash_log/` | `tests/custom/crash_log/` | 1 个（1 行 import + 1 行调用） | 0 |
 | reset_view_on_switch | 换到另一张图片时画布缩放/滚动复位成首图初始态（有意压过 keep_prev_scale；同文件重载不复位） | `anylabeling/custom/reset_view_on_switch/` | 同目录 `tests/custom/reset_view_on_switch/` | 1 个（1 行 import + 1 行调用） | 1 |
@@ -1208,17 +1208,19 @@ json**：用本次结果的旧标签与目标名直接重建计划
 `_<后缀>_<YYYYMMDDHHMM>sf`，时间是**点击「备份并重命名」那一分钟的本地时间**
 （预览先显示解析时的分钟，点击时重算并重绘）；即使原名已符合
 `<主分类>_<序号>` 也照样加块；已经带 `_<后缀>_<时间>sf` 块的文件（含旧版
-8 位日期块）保留该块不变，只重算前面的 `<主分类>_<序号>`。
+8 位日期块）保留该块不变，只重算前面的 `<主分类>_<序号>`。勾选旁边的
+**「强制后缀修改」复选框**时改为强制模式：所有文件都用输入的后缀与点击分钟重写
+块（输入为空则去掉后缀块），不再保留已有后缀与时间。
 后缀含下划线、非法文件名字符或两个连续点时，显示器打印「后缀不可用」并禁用主按钮。
 大目录的首次解析、改后缀与收尾都有针对性的响应性处理：标签并行读取、显示器
 一次性写入、成功路径不重读 json、暂存阶段分段泵事件。
 
 ### 代码与体量
 
-`anylabeling/custom/rename_tool/`（4 个文件 2761 行：`rename_core.py`
-规则、备份、清理与原地改名 1446 行、`dialog.py` Qt 层 1207 行、`launcher.py`
-惰性启动 33 行、`__init__.py` 导出 75 行）；测试 `tests/custom/rename_tool/`
-（11 个文件 4630 行、389 个用例）。
+`anylabeling/custom/rename_tool/`（4 个文件 2818 行：`rename_core.py`
+规则、备份、清理与原地改名 1458 行、`dialog.py` Qt 层 1250 行、`launcher.py`
+惰性启动 33 行、`__init__.py` 导出 77 行）；测试 `tests/custom/rename_tool/`
+（11 个文件 4821 行、403 个用例）。
 
 ### 入口符号
 
@@ -1325,7 +1327,9 @@ json**：用本次结果的旧标签与目标名直接重建计划
   `dropEvent` 取第一个文件夹（`os.path.abspath` 归一化），非
   文件夹项与多余文件夹在状态栏提示「已忽略: 名字（仅支持文件夹 / 仅取第一个文件
   夹）」，没有文件夹时提示「仅支持文件夹」；拖拽只设定目录、绝不自动执行。界面 =
-  源目录一行 + 只读提示行（「先备份到数据集同级目录：`<源目录名>_backup.zip`
+  源目录一行 + **后缀一行**（`QLineEdit` objectName `suffix_edit` +
+  `QCheckBox`「强制后缀修改」objectName `force_suffix`）+ 只读提示行
+  （「先备份到数据集同级目录：`<源目录名>_backup.zip`
   （重名自动加 `_2`、`_3`…），随后在源目录内直接重命名，并删除没有对应图像
   文件的 json（备份 zip 可恢复）」）+
   按钮行 + **只读显示器** `QPlainTextEdit`（objectName
@@ -1432,9 +1436,13 @@ json**：用本次结果的旧标签与目标名直接重建计划
   suffix token 不含 `_`，base 用与 `COMPLIANT` 相同的贪心 label 规则匹配
   `^.+_[1-9][0-9]*$`；不满足（外部工具写入的含 `_` 后缀、位数不对、base
   无序号）就按普通 stem 处理。空后缀 = 完全旧的命名与 already 行为；后缀
-  输入不持久化。输入框 `textChanged` 只启动 150ms 单次定时器
-  （`SUFFIX_DEBOUNCE_MS`），停止输入后才重算/重绘；`execute()` 先
-  `flush_suffix()` 强制应用，所以点按钮前刚输入的后缀不会丢；
+  输入不持久化。勾选「强制后缀修改」复选框（objectName `force_suffix`）后切换
+  为**强制模式**：**所有**项都用输入后缀与点击分钟重写块（输入为空则去掉块），
+  不再保留已有后缀/时间；预览行显示「强制后缀：…」或「强制清除后缀：…」。
+  强制模式下同一分钟重复点是 already，跨分钟再点会把整个目录再改名一次。
+  输入框 `textChanged` 与复选框 `toggled` 都只启动 150ms 单次定时器
+  （`SUFFIX_DEBOUNCE_MS`），停止操作后才重算/重绘；`execute()` 先
+  `flush_suffix()` 强制应用，所以点按钮前刚输入的后缀/勾选不会丢；
   `_clear_display()` 会停掉定时器。
 - **例子**（`tests/custom/rename_tool/test_rt_plan.py` 逐条断言，与旧版
   一致）：
@@ -1455,11 +1463,13 @@ json**：用本次结果的旧标签与目标名直接重建计划
   - E14 已带新块：`person_1_春勤_202611291827sf`(person) → already；输入「冬勤」或留空也不改块
   - E15 已带旧 8 位日期块 + 类别变化：`a_5_春勤_20200101sf`(dog) → `dog_1_春勤_20200101sf`
   - E16 后缀填 `春_勤` → 后缀不可用、按钮禁用、零写入
+  - E17 勾选强制 + 后缀「冬勤」：`person_1_春勤_20251231sf`(person) → `person_1_冬勤_202611291827sf`
+  - E18 勾选强制 + 空后缀：`person_1_春勤_202611291827sf`(person) → `person_1`
 
 ### 测试
 
 `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -p no:cacheprovider tests/custom/rename_tool -v`
-（用仓库根下的 .venv/bin/python 跑；需 PyQt6；本工作区收集 389 个用例：387 通过，
+（用仓库根下的 .venv/bin/python 跑；需 PyQt6；本工作区收集 403 个用例：401 通过，
 2 条在大小写不敏感文件系统（Windows）上环境性失败——`test_rt_blockers.py::`
 `TestB5StemCollision::test_two_json` 与 `test_rt_plan.py::TestPlanStats::`
 `test_case_variant_json_without_image_stays_classified`，改动前基线同样失败）。
@@ -1526,8 +1536,10 @@ json**：用本次结果的旧标签与目标名直接重建计划
 - 阻塞不弹窗（裁决 1）：只有显示器首行 + 状态栏 + 禁用按钮；备份 / 改名失败仍然弹窗。
 - 后缀时间取**按下按钮那一刻的分钟**：预览显示解析时的分钟，点击时会用点击分钟
   重算并重绘；已带后缀（含旧 8 位日期块）的文件再跑不会改时间。
-- 后缀是一次写死：已带后缀的文件再跑不会把后缀改成输入框里的新值，要换后缀只能
-  手动改名或从备份还原后重跑。
+- 默认后缀是一次写死：已带后缀的文件再跑不会把后缀改成输入框里的新值；要换后缀
+  勾选「强制后缀修改」重跑（空后缀 = 去掉块），或手动改名 / 从备份还原。
+- 强制后缀模式按**点击分钟**重写：勾选后跨分钟再点会让整个目录再改名一次（时间戳
+  更新），同一分钟重复点是 already；这是强制语义，只想给无后缀文件补块时不要勾选。
 - 后缀含 `_` 的外部文件不被识别（贪心反解要求 suffix token 不含 `_`），会当
   普通文件重命名；这是有意的取舍，避免 `a_1_2` 这类前缀被拆错。
 - 后缀输入框不持久化，重开窗口为空；空输入不会清掉已有后缀块。
