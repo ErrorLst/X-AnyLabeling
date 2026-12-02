@@ -18,11 +18,14 @@ a single rename - disables the main button instead of opening a popup.
 
 The window carries one optional suffix field. A non empty suffix
 turns a pair without a suffix block into
-<label>_<n>_<suffix>_<YYYYMMDD>sf - even when the pair is named
+<label>_<n>_<suffix>_<YYYYMMDDHHMM>sf - even when the pair is named
 compliant already - while a pair that already carries that block
-keeps its suffix and its date and has only the leading <label>_<n>
-recomputed. An unusable suffix (an underscore, an illegal file name
-character, two dots) is reported in the display and disables the run.
+keeps its suffix and its time and has only the leading <label>_<n>
+recomputed. The time stamp is the local minute the main button is
+pressed, so one run shares one stamp; a legacy 8 digit date block is
+preserved the same way. An unusable suffix (an underscore, an
+illegal file name character, two dots) is reported in the display and
+disables the run.
 
 Modules:
 
@@ -32,10 +35,10 @@ Modules:
 * dialog - the window, the text display and the progress report.
 
 Target name rule: the image and the json of a renamed pair become
-<label>_<n><ext>, or <label>_<n>_<suffix>_<YYYYMMDD>sf<ext> when the
-suffix field is filled or the pair already carries that block. The
-run suffix is appended even to a pair whose name is compliant
-already; an existing block keeps its suffix and its date untouched.
+<label>_<n><ext>, or <label>_<n>_<suffix>_<YYYYMMDDHHMM>sf<ext> when
+the suffix field is filled or the pair already carries that block.
+The run suffix is appended even to a pair whose name is compliant
+already; an existing block keeps its suffix and its time untouched.
 A name must be non empty, slash free, free of two dots and relative;
 the target of a renamed file may not equal the name of a file that is
 kept as is. The backup keeps the current names of every top level

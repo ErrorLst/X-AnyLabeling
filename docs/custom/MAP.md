@@ -121,7 +121,7 @@ FEATURES.md 的「代码与体量」）；该目录同样有并发会话在途�
 | 新增自研功能 | `anylabeling/custom/` + `docs/custom/contract.json` 的 features 一节（步骤见 `.dsh/skills/xal-add-custom-feature/SKILL.md`） |
 | 画布交互与滚轮缩放 | `anylabeling/views/labeling/widgets/canvas.py`；普通滚轮缩放由 `anylabeling/custom/edit_extras/` 以事件过滤器接管 |
 | 切换图片时画布缩放/滚动回到默认 | `anylabeling/custom/reset_view_on_switch/`（实例级包装 `load_file`，换图复位成首图初始态、同文件重载不复位、有意压过 `keep_prev_scale`；软挂载见 contract.json） |
-| 数据集按主分类批量重命名 | `anylabeling/custom/rename_tool/`（Tool 菜单「重命名」，先打包备份 zip、再永久删除无图 json、最后在源目录内直接改名，json imagePath 同步更新；删除可从备份 zip 恢复；可选后缀生成 `<分类>_<序号>_<后缀>_<日期>sf`，已带后缀的文件只改前置分类标记；备份与回滚口径见 FEATURES.md） |
+| 数据集按主分类批量重命名 | `anylabeling/custom/rename_tool/`（Tool 菜单「重命名」，先打包备份 zip、再永久删除无图 json、最后在源目录内直接改名，json imagePath 同步更新；删除可从备份 zip 恢复；可选后缀生成 `<分类>_<序号>_<后缀>_<YYYYMMDDHHMM>sf`（点击按钮那一分钟），已带后缀的文件只改前置分类标记；备份与回滚口径见 FEATURES.md） |
 | 导出的 YOLO 标注还原成 labelme json | `anylabeling/custom/yolo_to_labelme/`（Tool 菜单「YOLO 转 LabelMe」：选数据集目录 + class.txt，扫描后按同名 txt 生成图片旁 json；已有 json 默认跳过；布局 / 格式口径见 FEATURES.md） |
 | 增强参数（单图） | `anylabeling/custom/model_validation/app_config.py`（`AugmentParams` / `plan_aug_counts` / `selectable_fields` / `draw_selection`）、`anylabeling/custom/model_validation/augment.py`（`build_transforms` / `augment_sample_with_reason`）、`anylabeling/custom/model_validation/ui/config_page.py`（增强参数网格 9 项：对比度 / 亮度 / 旋转 / 平移 / 缩放 / 两个翻转 / 种子；选中概率 p 与比例 r 同处数量行） |
 | 结果页列（增强列）/ 右键预览提示行 | `anylabeling/custom/model_validation/ui/results_page.py`（`COLUMN_AUGMENT` + `AUGMENT_FIELD_LABELS`、`PreviewNoteLabel`；两者只改界面，不改报告与导出） |

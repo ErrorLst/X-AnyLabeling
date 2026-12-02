@@ -30,14 +30,19 @@ does not stall the window.
 
 The window carries one optional text field: a suffix. When it is
 not empty, an image/json pair without a suffix block becomes
-<label>_<n>_<suffix>_<YYYYMMDD>sf, so one run can be told apart from
-another; the block is appended even to a pair whose name is compliant
-already. A pair that already ends in _<suffix>_<date>sf keeps that
-block untouched - its suffix and date are never rewritten - and only
-the leading <label>_<n> is recomputed, so a second run over the same
-folder finds nothing to rename. An unusable suffix (an underscore, a
-character a file name cannot carry, two dots) is reported in the
-display and disables the run instead of being rewritten silently.
+<label>_<n>_<suffix>_<YYYYMMDDHHMM>sf, so one run can be told apart
+from another. The time stamp is the local minute the main button is
+pressed, not the minute the folder was parsed: the preview shows the
+parse minute, and execute() resolves the plan once more with the
+click minute and redraws before it starts. The block is appended even
+to a pair whose name is compliant already. A pair that already ends in
+_<suffix>_<time>sf keeps that block untouched - its suffix and time
+are never rewritten, and a legacy 8 digit date block is kept too -
+and only the leading <label>_<n> is recomputed, so a second run over
+the same folder finds nothing to rename. An unusable suffix (an
+underscore, a character a file name cannot carry, two dots) is
+reported in the display and disables the run instead of being
+rewritten silently.
 
 A blocked folder disables the main button instead of opening a popup,
 and the reason stays visible in the display and the status bar. A
@@ -104,7 +109,8 @@ DISPLAY_MAX_BLOCKS = 5000
 SUFFIX_EDIT_NAME = "suffix_edit"
 SUFFIX_PLACEHOLDER = "可选：后缀（如 春勤；不能包含下划线）"
 SUFFIX_TOOLTIP = (
-    "输入后文件名为 <主分类>_<序号>_<后缀>_<日期>sf；"
+    "输入后文件名为 <主分类>_<序号>_<后缀>_<时间>sf"
+    "（时间取点击按钮那一分钟的 YYYYMMDDHHMM）；"
     "没有后缀的文件都会加上；已带后缀的文件只改前面的分类标记"
 )
 SUFFIX_HINT_FORMAT = (
@@ -230,7 +236,7 @@ class RenameDialog(QtWidgets.QDialog):
         self._lines = []
         self._suffix_error = ""
         self._suffix_value = ""
-        self._date_stamp = ""
+        self._time_stamp = ""
         self._check_plan = None
         self._name_problems = []
         self._rename_total = 0
@@ -466,7 +472,7 @@ class RenameDialog(QtWidgets.QDialog):
         self._lines = []
         self._suffix_error = ""
         self._suffix_value = ""
-        self._date_stamp = ""
+        self._time_stamp = ""
         self._check_plan = None
         self._name_problems = []
         self._rename_total = 0
@@ -483,26 +489,30 @@ class RenameDialog(QtWidgets.QDialog):
 
         return self.suffix_edit.text()
 
-    def _resolve_plan(self, plan):
+    def _resolve_plan(self, plan, time_stamp=None):
         """Resolve the targets of plan with the current suffix input.
 
         The suffix is validated first. An unusable value is kept in
         self._suffix_error: it disables the run and is printed by the
         display, while no target is computed at all - a stale target
         would name a file the run cannot produce. A valid value goes
-        to resolve_targets together with one date stamp, so the
-        preview and the run agree on the date.
+        to resolve_targets together with one minute stamp: a normal
+        call takes the current minute, execute() passes the minute
+        the button was pressed in, so the run and the redrawn preview
+        name the same files.
         """
 
         suffix, error = rename_core.normalize_suffix(self.suffix_text())
         self._suffix_error = error
         self._suffix_value = suffix
-        self._date_stamp = rename_core.today_stamp()
+        self._time_stamp = (
+            rename_core.now_stamp() if time_stamp is None else time_stamp
+        )
         if error:
             return plan
         if not plan.blocked():
             rename_core.resolve_targets(
-                plan, suffix=suffix, date_stamp=self._date_stamp
+                plan, suffix=suffix, time_stamp=self._time_stamp
             )
         problems = rename_core.check_entry_names(plan)
         if plan is self._check_plan:
@@ -633,7 +643,7 @@ class RenameDialog(QtWidgets.QDialog):
         """
 
         fresh = rename_core.result_plan(plan, result)
-        self._resolve_plan(fresh)
+        self._resolve_plan(fresh, time_stamp=self._time_stamp)
         self._plan = fresh
         self._refresh_actions()
         return fresh
@@ -752,7 +762,7 @@ class RenameDialog(QtWidgets.QDialog):
             lines.append(
                 SUFFIX_HINT_FORMAT % (
                     self._suffix_value,
-                    self._date_stamp,
+                    self._time_stamp,
                     rename_core.SUFFIX_MARKER,
                 )
             )
@@ -847,9 +857,13 @@ class RenameDialog(QtWidgets.QDialog):
         """Back the folder up, then rename it in place.
 
         The plan comes from the parse that ran when the source folder
-        was set; a blocked plan keeps the button disabled, and this
-        method refuses such a plan defensively as well. A plan without
-        a single rename is refused too: there is nothing to do and an
+        was set, but the minute stamp is taken when this button is
+        pressed: the plan is resolved once more with the click minute
+        and the display is redrawn, so every file of one run carries
+        the same stamp even when the folder was parsed minutes before.
+        A blocked plan keeps the button disabled, and this method
+        refuses such a plan defensively as well. A plan without a
+        single rename is refused too: there is nothing to do and an
         empty backup would only be noise.
 
         Returns:
@@ -871,6 +885,12 @@ class RenameDialog(QtWidgets.QDialog):
             self._warn(PLAN_MISSING_TEXT)
             return None
         plan = self._plan
+        if not self._suffix_error and not plan.blocked():
+            self._resolve_plan(
+                plan, time_stamp=rename_core.now_stamp()
+            )
+            self._render_plan(plan)
+            self._refresh_actions()
         if self._suffix_error:
             self._warn(self._suffix_error)
             return None

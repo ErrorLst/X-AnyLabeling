@@ -26,7 +26,7 @@
 | ensure_label_file | 打开无标注图片时自动建同名空 json | `anylabeling/custom/ensure_label_file/` | `tests/custom/ensure_label_file/` | 1 个（1 行 import + 1 行调用） | 1 |
 | model_validation | 模型验证子窗口（数据集上跑推理出报告；改标注在主窗口） | `anylabeling/custom/model_validation/` | `tests/custom/model_validation/` | 5 个（import、菜单 action 定义与挂载、方法定义、方法内调用） | 1 |
 | smudge_tool | 涂抹修复：取别处纹理覆盖缺陷并撤销 | `anylabeling/custom/smudge_tool/` | `tests/custom/smudge_tool/` | 1 个（1 行 import + 1 行调用） | 5 |
-| rename_tool | 按主分类批量重命名（先打包备份 zip，再永久删除无图 json，最后在源目录内直接改名，json imagePath 同步；删除可从备份 zip 恢复；可选后缀生成 `<分类>_<序号>_<后缀>_<日期>sf`，已带后缀只改前置分类标记） | `anylabeling/custom/rename_tool/` | `tests/custom/rename_tool/` | 1 个（1 行 import + 1 行调用） | 1 |
+| rename_tool | 按主分类批量重命名（先打包备份 zip，再永久删除无图 json，最后在源目录内直接改名，json imagePath 同步；删除可从备份 zip 恢复；可选后缀生成 `<分类>_<序号>_<后缀>_<YYYYMMDDHHMM>sf`（点击按钮那一分钟），已带后缀只改前置分类标记） | `anylabeling/custom/rename_tool/` | `tests/custom/rename_tool/` | 1 个（1 行 import + 1 行调用） | 1 |
 | label_filter | 按标签分类过滤文件列表（Tool 菜单运行时追加，实例级包装 import_image_folder） | `anylabeling/custom/label_filter/` | `tests/custom/label_filter/` | 1 个（1 行 import + 1 行调用） | 2 |
 | crash_log | 崩溃与运行日志落盘 `~/.xanylabeling/logs/xany-*.log`（faulthandler + 异常钩子 + Qt 钩子；异常退出检测） | `anylabeling/custom/crash_log/` | `tests/custom/crash_log/` | 1 个（1 行 import + 1 行调用） | 0 |
 | reset_view_on_switch | 换到另一张图片时画布缩放/滚动复位成首图初始态（有意压过 keep_prev_scale；同文件重载不复位） | `anylabeling/custom/reset_view_on_switch/` | 同目录 `tests/custom/reset_view_on_switch/` | 1 个（1 行 import + 1 行调用） | 1 |
@@ -1205,18 +1205,20 @@ json**：用本次结果的旧标签与目标名直接重建计划
 （首读还要过杀软扫描），二千对文件可卡 20 秒以上。
 
 界面上另有一个可选的**后缀输入框**：填了后缀，没有后缀块的图片/json 目标名追加
-`_<后缀>_<YYYYMMDD>sf`，即使原名已符合 `<主分类>_<序号>` 也照样加块；已经带
-`_<后缀>_<日期>sf` 块的文件保留该块不变，只重算前面的 `<主分类>_<序号>`。
+`_<后缀>_<YYYYMMDDHHMM>sf`，时间是**点击「备份并重命名」那一分钟的本地时间**
+（预览先显示解析时的分钟，点击时重算并重绘）；即使原名已符合
+`<主分类>_<序号>` 也照样加块；已经带 `_<后缀>_<时间>sf` 块的文件（含旧版
+8 位日期块）保留该块不变，只重算前面的 `<主分类>_<序号>`。
 后缀含下划线、非法文件名字符或两个连续点时，显示器打印「后缀不可用」并禁用主按钮。
 大目录的首次解析、改后缀与收尾都有针对性的响应性处理：标签并行读取、显示器
 一次性写入、成功路径不重读 json、暂存阶段分段泵事件。
 
 ### 代码与体量
 
-`anylabeling/custom/rename_tool/`（4 个文件 2731 行：`rename_core.py`
-规则、备份、清理与原地改名 1439 行、`dialog.py` Qt 层 1187 行、`launcher.py`
-惰性启动 33 行、`__init__.py` 导出 72 行）；测试 `tests/custom/rename_tool/`
-（11 个文件 4583 行、386 个用例）。
+`anylabeling/custom/rename_tool/`（4 个文件 2761 行：`rename_core.py`
+规则、备份、清理与原地改名 1446 行、`dialog.py` Qt 层 1207 行、`launcher.py`
+惰性启动 33 行、`__init__.py` 导出 75 行）；测试 `tests/custom/rename_tool/`
+（11 个文件 4630 行、389 个用例）。
 
 ### 入口符号
 
@@ -1225,10 +1227,10 @@ json**：用本次结果的旧标签与目标名直接重建计划
 `anylabeling.custom.rename_tool.rename_core.plan_directory`（只读扫描出计划）、
 `rename_core.write_backup`（原样备份 zip）、
 `rename_core.delete_orphan_jsons`（按保守候选永久删除无图 json，逐项复核）、
-`rename_core.resolve_targets`（按主分类/后缀/日期算目标名；后缀非法抛
+`rename_core.resolve_targets`（按主分类/后缀/分钟时间算目标名；后缀非法抛
 `RenameError`）、
-`rename_core.normalize_suffix` / `split_suffixed_stem` / `today_stamp`
-（后缀校验、后缀块反解与当天日期）、
+`rename_core.normalize_suffix` / `split_suffixed_stem` / `now_stamp`
+（后缀校验、后缀块反解（8/12 位）与当前分钟）、
 `rename_core.result_plan`（成功后用旧标签与本次目标名重建计划，不重读 json）、
 `rename_core.apply_renames`（目录内直接改名）。
 
@@ -1263,7 +1265,7 @@ json**：用本次结果的旧标签与目标名直接重建计划
   折叠连续下划线 → strip 两端的点/下划线/空格 → 空则 `unnamed`），
   **清洗之后再计数比较**。
 - **R3 编号**：无后缀时目标 stem = `<label>_<n>`，带后缀时是
-  `<label>_<n>_<suffix>_<YYYYMMDD>sf`。第一遍为「前缀 label 与主分类一致」
+  `<label>_<n>_<suffix>_<YYYYMMDDHHMM>sf`。第一遍为「前缀 label 与主分类一致」
   的项占号（不论它有没有后缀块、最终是否改名），其余项按自然排序取该 label
   下最小的空号；`n >= 1` 且是规范十进制（无前导零）。`person_0` /
   `person_01` / `person_1_extra` 都不算符合规范。已带后缀的项前缀 label
@@ -1414,23 +1416,26 @@ json**：用本次结果的旧标签与目标名直接重建计划
   占用了改名的目标名，删除后改名不再撞名；改名目标与**受保护**的无图 json 同名时
   仍按 R12 拒绝覆盖。
 - **R14 后缀标识**（`sf` = suffix）：后缀输入框可选；非空时，**没有后缀块**的
-  图片/json 目标名追加 `_<后缀>_<YYYYMMDD>sf`，日期取解析/运行当天本地日期
-  （`today_stamp()`）；即使原名已符合 `<label>_<n>` 也照样加块（只保留原
-  序号，如 `person_5` → `person_5_春勤_20261128sf`），`a0_zangwu1` 这种
-  名字先按 R3 规范化为 `a0_zangwu_1` 再加块。已经带块的项**永不改后缀与
-  日期**：输入别的后缀、甚至清空后缀，`_<后缀>_<日期>sf` 都原样保留，只重算
+  图片/json 目标名追加 `_<后缀>_<YYYYMMDDHHMM>sf`，时间取**按下主按钮那一刻**
+  的本地分钟（`now_stamp()`；预览先显示解析时的分钟，`execute()` 再用点击
+  分钟重算并重绘）；即使原名已符合 `<label>_<n>` 也照样加块（只保留原
+  序号，如 `person_5` → `person_5_春勤_202611291827sf`），`a0_zangwu1`
+  这种名字先按 R3 规范化为 `a0_zangwu_1` 再加块。已经带块的项**永不改后缀与
+  时间**：输入别的后缀、甚至清空后缀，`_<后缀>_<时间>sf` 都原样保留，只重算
   前缀 `<label>_<n>`（label 不变且序号不重复时即 already）；类别变化时按新
-  类别最小空号改名、块保留。后缀校验：`_`、`\ / : * ? " < > |`、`..`
+  类别最小空号改名、块保留。旧版生成的 **8 位日期块**仍被识别并按同样规则
+  原样保留（不迁移、不改写）。后缀校验：`_`、`\ / : * ? " < > |`、`..`
   一律拒绝（会破坏反解或让目标名非法），显示器打印
   「后缀不可用：<原因>（修正后才能重命名）」、主按钮禁用、`execute()`
   防御性拒绝，目录零改动。反解规则：stem 末尾必须是
-  `_<suffix>_<8 位数字>sf`，suffix token 不含 `_`，base 用与 `COMPLIANT`
-  相同的贪心 label 规则匹配 `^.+_[1-9][0-9]*$`；不满足（外部工具写入的含
-  `_` 后缀、日期非 8 位、base 无序号）就按普通 stem 处理。空后缀 = 完全旧
-  的命名与 already 行为；后缀输入不持久化。输入框 `textChanged` 只启动
-  150ms 单次定时器（`SUFFIX_DEBOUNCE_MS`），停止输入后才重算/重绘；
-  `execute()` 先 `flush_suffix()` 强制应用，所以点按钮前刚输入的后缀不会
-  丢；`_clear_display()` 会停掉定时器。
+  `_<suffix>_<8 或 12 位数字>sf`（12 位 = 新分钟时间，8 位 = 旧日期），
+  suffix token 不含 `_`，base 用与 `COMPLIANT` 相同的贪心 label 规则匹配
+  `^.+_[1-9][0-9]*$`；不满足（外部工具写入的含 `_` 后缀、位数不对、base
+  无序号）就按普通 stem 处理。空后缀 = 完全旧的命名与 already 行为；后缀
+  输入不持久化。输入框 `textChanged` 只启动 150ms 单次定时器
+  （`SUFFIX_DEBOUNCE_MS`），停止输入后才重算/重绘；`execute()` 先
+  `flush_suffix()` 强制应用，所以点按钮前刚输入的后缀不会丢；
+  `_clear_display()` 会停掉定时器。
 - **例子**（`tests/custom/rename_tool/test_rt_plan.py` 逐条断言，与旧版
   一致）：
   - E1 `a.jpg`+`a.json`(person) → `person_1.jpg` / `person_1.json`（rename）
@@ -1444,17 +1449,17 @@ json**：用本次结果的旧标签与目标名直接重建计划
   - E9 单独 `a_aug1`(person) → `person_1`（rename，不再「保持原名、不占号」）
   - E9b `a_aug_1`（主标签恰为 `a_aug`）→ 命中通用已符合规则，保持原名
   - E10 同名陷阱：改名目标撞上原样镜像的名字 → 阻塞（见「已知坑」）
-  - E11 后缀「春勤」、日期 20261128：`a.jpg`(person) → `person_1_春勤_20261128sf`
-  - E12 后缀「春勤」：`a0_zangwu1`(a0_zangwu) → `a0_zangwu_1_春勤_20261128sf`
-  - E13 后缀「春勤」：`person_5`(person) → `person_5_春勤_20261128sf`（保留 5，仍 rename）
-  - E14 已带块：`person_1_春勤_20261128sf`(person) → already；输入「冬勤」或留空也不改块
-  - E15 已带块 + 类别变化：`a_5_春勤_20200101sf`(dog) → `dog_1_春勤_20200101sf`
+  - E11 后缀「春勤」、点击时间 202611291827：`a.jpg`(person) → `person_1_春勤_202611291827sf`
+  - E12 后缀「春勤」：`a0_zangwu1`(a0_zangwu) → `a0_zangwu_1_春勤_202611291827sf`
+  - E13 后缀「春勤」：`person_5`(person) → `person_5_春勤_202611291827sf`（保留 5，仍 rename）
+  - E14 已带新块：`person_1_春勤_202611291827sf`(person) → already；输入「冬勤」或留空也不改块
+  - E15 已带旧 8 位日期块 + 类别变化：`a_5_春勤_20200101sf`(dog) → `dog_1_春勤_20200101sf`
   - E16 后缀填 `春_勤` → 后缀不可用、按钮禁用、零写入
 
 ### 测试
 
 `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -p no:cacheprovider tests/custom/rename_tool -v`
-（用仓库根下的 .venv/bin/python 跑；需 PyQt6；本工作区收集 386 个用例：384 通过，
+（用仓库根下的 .venv/bin/python 跑；需 PyQt6；本工作区收集 389 个用例：387 通过，
 2 条在大小写不敏感文件系统（Windows）上环境性失败——`test_rt_blockers.py::`
 `TestB5StemCollision::test_two_json` 与 `test_rt_plan.py::TestPlanStats::`
 `test_case_variant_json_without_image_stays_classified`，改动前基线同样失败）。
@@ -1519,8 +1524,8 @@ json**：用本次结果的旧标签与目标名直接重建计划
   分段 `processEvents` 维持响应，不提供取消（取消会留下用户看不见的
   `.part` 或半完成改名）。
 - 阻塞不弹窗（裁决 1）：只有显示器首行 + 状态栏 + 禁用按钮；备份 / 改名失败仍然弹窗。
-- 后缀日期取**解析当天**：跨天再跑已带后缀的文件不会改日期；只有没有后缀块的
-  文件才用新日期。
+- 后缀时间取**按下按钮那一刻的分钟**：预览显示解析时的分钟，点击时会用点击分钟
+  重算并重绘；已带后缀（含旧 8 位日期块）的文件再跑不会改时间。
 - 后缀是一次写死：已带后缀的文件再跑不会把后缀改成输入框里的新值，要换后缀只能
   手动改名或从备份还原后重跑。
 - 后缀含 `_` 的外部文件不被识别（贪心反解要求 suffix token 不含 `_`），会当

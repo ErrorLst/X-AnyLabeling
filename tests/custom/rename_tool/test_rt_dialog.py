@@ -1047,7 +1047,7 @@ class TestSuffix:
 
     def _with_suffix(self, source, suffix, monkeypatch):
         monkeypatch.setattr(
-            rt_dialog.rename_core, "today_stamp", lambda: "20261128"
+            rt_dialog.rename_core, "now_stamp", lambda: "202611291827"
         )
         dialog = _dialog(source)
         dialog.suffix_edit.setText(suffix)
@@ -1071,8 +1071,8 @@ class TestSuffix:
         make_pair(data, "a", "person")
         dialog = self._with_suffix(data, "春勤", monkeypatch)
         lines = _lines(dialog)
-        assert "a.jpg -> person_1_春勤_20261128sf.jpg" in lines
-        assert "a.json -> person_1_春勤_20261128sf.json" in lines
+        assert "a.jpg -> person_1_春勤_202611291827sf.jpg" in lines
+        assert "a.json -> person_1_春勤_202611291827sf.json" in lines
         assert any("后缀模式" in line for line in lines)
         assert dialog.execute_button.isEnabled() is True
 
@@ -1081,7 +1081,7 @@ class TestSuffix:
         make_pair(data, "a0_zangwu1", "a0_zangwu")
         dialog = self._with_suffix(data, "春勤", monkeypatch)
         assert (
-            "a0_zangwu1.jpg -> a0_zangwu_1_春勤_20261128sf.jpg"
+            "a0_zangwu1.jpg -> a0_zangwu_1_春勤_202611291827sf.jpg"
             in _lines(dialog)
         )
 
@@ -1107,14 +1107,14 @@ class TestSuffix:
         result = dialog.execute()
         assert result is not None
         assert sorted(os.listdir(data)) == [
-            "person_1_春勤_20261128sf.jpg",
-            "person_1_春勤_20261128sf.json",
+            "person_1_春勤_202611291827sf.jpg",
+            "person_1_春勤_202611291827sf.json",
         ]
         document = read_json_file(
-            data, "person_1_春勤_20261128sf.json"
+            data, "person_1_春勤_202611291827sf.json"
         )
         assert document["imagePath"] == (
-            "person_1_春勤_20261128sf.jpg"
+            "person_1_春勤_202611291827sf.jpg"
         )
         assert sorted(read_zip(result["backup_path"])) == [
             "a.jpg",
@@ -1179,21 +1179,51 @@ class TestSuffix:
         assert len(calls) == 1
         assert calls[0] is not None
 
+    def test_execute_uses_the_click_minute(
+        self, rt_parent, monkeypatch
+    ):
+        _parent, data = rt_parent
+        make_pair(data, "a", "person")
+        _capture(monkeypatch, "information")
+        clock = {"stamp": "202611291800"}
+        monkeypatch.setattr(
+            rt_dialog.rename_core,
+            "now_stamp",
+            lambda: clock["stamp"],
+        )
+        dialog = _dialog(data)
+        dialog.suffix_edit.setText("春勤")
+        dialog.flush_suffix()
+        assert (
+            "a.jpg -> person_1_春勤_202611291800sf.jpg"
+            in _lines(dialog)
+        )
+        clock["stamp"] = "202611291827"
+        assert dialog.execute() is not None
+        assert sorted(os.listdir(data)) == [
+            "person_1_春勤_202611291827sf.jpg",
+            "person_1_春勤_202611291827sf.json",
+        ]
+        assert any(
+            "person_1_春勤_202611291827sf.jpg" in line
+            for line in _lines(dialog)
+        )
+
     def test_existing_block_is_not_rewritten(
         self, rt_parent, monkeypatch
     ):
         _parent, data = rt_parent
-        make_pair(data, "person_1_春勤_20261128sf", "person")
+        make_pair(data, "person_1_春勤_202611291827sf", "person")
         make_pair(data, "b", "person")
         _capture(monkeypatch, "information")
         dialog = self._with_suffix(data, "冬勤", monkeypatch)
         result = dialog.execute()
         assert result is not None
         assert sorted(os.listdir(data)) == [
-            "person_1_春勤_20261128sf.jpg",
-            "person_1_春勤_20261128sf.json",
-            "person_2_冬勤_20261128sf.jpg",
-            "person_2_冬勤_20261128sf.json",
+            "person_1_春勤_202611291827sf.jpg",
+            "person_1_春勤_202611291827sf.json",
+            "person_2_冬勤_202611291827sf.jpg",
+            "person_2_冬勤_202611291827sf.json",
         ]
 
     def test_typing_the_suffix_keeps_blockers_single(
@@ -1227,7 +1257,7 @@ class TestSuffix:
         _parent, data = rt_parent
         make_pair(data, "a", "person")
         monkeypatch.setattr(
-            rt_dialog.rename_core, "today_stamp", lambda: "20261128"
+            rt_dialog.rename_core, "now_stamp", lambda: "202611291827"
         )
         dialog = _dialog(data)
         dialog.suffix_edit.setText("春勤")
@@ -1235,7 +1265,7 @@ class TestSuffix:
         assert "a.jpg -> person_1.jpg" in _lines(dialog)
         dialog.flush_suffix()
         assert (
-            "a.jpg -> person_1_春勤_20261128sf.jpg" in _lines(dialog)
+            "a.jpg -> person_1_春勤_202611291827sf.jpg" in _lines(dialog)
         )
 
     def test_execute_applies_a_pending_suffix_edit(
@@ -1245,14 +1275,14 @@ class TestSuffix:
         make_pair(data, "a", "person")
         _capture(monkeypatch, "information")
         monkeypatch.setattr(
-            rt_dialog.rename_core, "today_stamp", lambda: "20261128"
+            rt_dialog.rename_core, "now_stamp", lambda: "202611291827"
         )
         dialog = _dialog(data)
         dialog.suffix_edit.setText("春勤")
         assert "a.jpg -> person_1.jpg" in _lines(dialog)
         assert dialog.execute() is not None
         assert sorted(os.listdir(data)) == [
-            "person_1_春勤_20261128sf.jpg",
-            "person_1_春勤_20261128sf.json",
+            "person_1_春勤_202611291827sf.jpg",
+            "person_1_春勤_202611291827sf.json",
         ]
 

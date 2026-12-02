@@ -26,18 +26,21 @@ computes the name each pair should carry. Execution is three steps:
 Naming rules:
 
 * the target stem of an item is <label>_<n>, or
-  <label>_<n>_<suffix>_<YYYYMMDD>sf when the run carries a suffix or
-  when the item already carries that block; n is a canonical decimal
-  number starting at 1 (no leading zero);
+  <label>_<n>_<suffix>_<YYYYMMDDHHMM>sf when the run carries a suffix
+  or when the item already carries that block; n is a canonical
+  decimal number starting at 1 (no leading zero); the time stamp is
+  the local minute the run is started in;
+
 * the number of a <label>_<n> prefix is kept - with or without a
   suffix block - as long as the prefix label still matches;
 * an item whose computed target equals its current file name is
   compliant already: it is left alone and merely reserves its number;
 * a suffix block is never edited: an item that already ends in
-  _<suffix>_<date>sf keeps its suffix and its date, whatever suffix
+  _<suffix>_<time>sf keeps its suffix and its time, whatever suffix
   the run asks for; only an item without a block takes the run
   suffix, and that suffix is appended even to a name that is
-  compliant already;
+  compliant already. A legacy block that carries an 8 digit date
+  instead of the 12 digit minute stamp is preserved the same way;
 * a suffix may not contain an underscore, a character a file name
   cannot carry, or two dots: such a block would be ambiguous to parse
   or its target name illegal, so the caller gets a Chinese reason
@@ -97,8 +100,8 @@ __all__ = [
     "METHOD_OTHER",
     "PART_SUFFIX",
     "STAGING_PREFIX",
-    "SUFFIX_DATE_FORMAT",
     "SUFFIX_MARKER",
+    "SUFFIX_TIME_FORMAT",
     "RenameError",
     "RenameItem",
     "RenamePlan",
@@ -114,8 +117,8 @@ __all__ = [
     "resolve_targets",
     "result_plan",
     "sanitize_label",
+    "now_stamp",
     "split_suffixed_stem",
-    "today_stamp",
     "write_backup",
 ]
 
@@ -131,9 +134,9 @@ METHOD_OTHER = zipfile.ZIP_DEFLATED
 COMPLIANT = re.compile(r"^(?P<label>.+)_(?P<n>[1-9][0-9]*)$")
 
 SUFFIX_MARKER = "sf"
-SUFFIX_DATE_FORMAT = "%Y%m%d"
+SUFFIX_TIME_FORMAT = "%Y%m%d%H%M"
 SUFFIXED_STEM = re.compile(
-    r"^(?P<base>.+)_(?P<suffix>[^_]+)_(?P<date>\d{8})sf$"
+    r"^(?P<base>.+)_(?P<suffix>[^_]+)_(?P<time>\d{8}(?:\d{4})?)sf$"
 )
 SUFFIX_REJECTED = "_\\/:*?\"<>|"
 
@@ -163,7 +166,7 @@ class RenameItem:
     action: str = ""
     error: str = ""
     suffix: str = ""
-    suffix_date: str = ""
+    suffix_time: str = ""
 
     def target_image_name(self) -> str:
         """Return the target file name of the image."""
@@ -400,7 +403,7 @@ def normalize_suffix(raw: object) -> Tuple[str, str]:
 
     The suffix sits between two underscores of the target name, so it
     may not contain an underscore itself: the trailing
-    _<suffix>_<date>sf block would be ambiguous to parse otherwise.
+    _<suffix>_<time>sf block would be ambiguous to parse otherwise.
     The characters a file name cannot carry and two consecutive dots
     are refused as well. A blank value means "no suffix" and is always
     valid.
@@ -419,23 +422,26 @@ def normalize_suffix(raw: object) -> Tuple[str, str]:
     return suffix, ""
 
 
-def today_stamp() -> str:
-    """Return the local date of today as YYYYMMDD."""
+def now_stamp() -> str:
+    """Return the local minute of now as YYYYMMDDHHMM."""
 
-    return datetime.date.today().strftime(SUFFIX_DATE_FORMAT)
+    return datetime.datetime.now().strftime(SUFFIX_TIME_FORMAT)
 
 
 def split_suffixed_stem(
     stem: str,
 ) -> Optional[Tuple[str, str, str]]:
-    """Split <base>_<suffix>_<YYYYMMDD>sf into its three parts.
+    """Split <base>_<suffix>_<time>sf into its three parts.
 
-    A stem without that trailing block, or whose leading part is not
-    a plain <label>_<n>, returns None and is read as an ordinary
-    source stem. The base is matched greedily, exactly like COMPLIANT
-    reads the label, so a label carrying digits or underscores stays
-    whole; the suffix may not contain an underscore, which is what
-    keeps the split unambiguous.
+    The time is the 12 digit minute stamp of the current format;
+    a legacy 8 digit date is accepted too, so a folder renamed by an
+    older build keeps its block instead of being renumbered. A stem
+    without that trailing block, or whose leading part is not a plain
+    <label>_<n>, returns None and is read as an ordinary source stem.
+    The base is matched greedily, exactly like COMPLIANT reads the
+    label, so a label carrying digits or underscores stays whole; the
+    suffix may not contain an underscore, which is what keeps the
+    split unambiguous.
     """
 
     match = SUFFIXED_STEM.match(stem)
@@ -444,21 +450,21 @@ def split_suffixed_stem(
     base = match.group("base")
     if COMPLIANT.match(base) is None:
         return None
-    return base, match.group("suffix"), match.group("date")
+    return base, match.group("suffix"), match.group("time")
 
 
 def compose_stem(
     label: str,
     number: int,
     suffix: str = "",
-    date_stamp: str = "",
+    time_stamp: str = "",
 ) -> str:
     """Return <label>_<n>, with the suffix block appended when given."""
 
     base = "%s_%d" % (label, number)
     if not suffix:
         return base
-    return "%s_%s_%s%s" % (base, suffix, date_stamp, SUFFIX_MARKER)
+    return "%s_%s_%s%s" % (base, suffix, time_stamp, SUFFIX_MARKER)
 
 
 def dominant_label(json_path: str) -> Tuple[str, str]:
@@ -783,7 +789,7 @@ def plan_directory(
 def resolve_targets(
     plan: RenamePlan,
     suffix: str = "",
-    date_stamp: Optional[str] = None,
+    time_stamp: Optional[str] = None,
 ) -> RenamePlan:
     """Compute the target stem and the action of every item.
 
@@ -791,27 +797,28 @@ def resolve_targets(
     keeps its number, everything else takes the smallest free number
     of its label. The same number rule applies to the prefix of an
     item that already carries a suffix block. The block itself - the
-    trailing _<suffix>_<YYYYMMDD>sf - is never edited: an item that
-    has one keeps it, whatever suffix the run asks for, and an item
-    without one takes the run suffix, which is appended even to a
-    name that is compliant already. The run suffix is validated here
-    and an unusable one raises RenameError instead of producing a
-    plan. A target name colliding with a kept name appends one
-    blocker.
+    trailing _<suffix>_<YYYYMMDDHHMM>sf - is never edited: an item
+    that has one keeps it, whatever suffix the run asks for, and an
+    item without one takes the run suffix, which is appended even to
+    a name that is compliant already. A legacy 8 digit date block is
+    preserved the same way. The run suffix and the 12 digit minute
+    stamp are validated here; an unusable value raises RenameError
+    instead of producing a plan. A target name colliding with a kept
+    name appends one blocker.
     """
 
     clean_suffix, error = normalize_suffix(suffix)
     if error:
         raise RenameError(error)
-    stamp = today_stamp() if date_stamp is None else str(date_stamp)
-    if len(stamp) != 8 or not stamp.isdigit():
-        raise RenameError("日期戳必须是 8 位数字：%s" % stamp)
+    stamp = now_stamp() if time_stamp is None else str(time_stamp)
+    if len(stamp) != 12 or not stamp.isdigit():
+        raise RenameError("时间戳必须是 12 位数字：%s" % stamp)
 
     for item in plan.items:
         item.target_stem = ""
         item.action = ""
         item.suffix = ""
-        item.suffix_date = ""
+        item.suffix_time = ""
 
     reserved: Dict[str, set] = {}
     own_number: Dict[int, int] = {}
@@ -823,8 +830,8 @@ def resolve_targets(
         if parsed is None:
             base = item.stem
         else:
-            base, suffix_text, suffix_date = parsed
-            existing_block[id(item)] = (suffix_text, suffix_date)
+            base, suffix_text, suffix_time = parsed
+            existing_block[id(item)] = (suffix_text, suffix_time)
         match = COMPLIANT.match(base)
         if match is None:
             continue
@@ -854,9 +861,9 @@ def resolve_targets(
         if block is None and clean_suffix:
             block = (clean_suffix, stamp)
         item.suffix = block[0] if block is not None else ""
-        item.suffix_date = block[1] if block is not None else ""
+        item.suffix_time = block[1] if block is not None else ""
         target = compose_stem(
-            item.label, number, item.suffix, item.suffix_date
+            item.label, number, item.suffix, item.suffix_time
         )
         if block is None and not clean_suffix and id(item) in own_number:
             target = item.stem
