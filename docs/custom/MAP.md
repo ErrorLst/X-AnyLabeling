@@ -37,7 +37,7 @@
 与 `Canvas` 的实例级包装（事件过滤器 / 方法包装）；例外有五处：模型验证的菜单动作与
 方法定义、重命名工具与裁图工具的 Tool 菜单动作追加、YOLO 转 LabelMe 与预览工具与标签过滤的 Tool 菜单运行时追加
 （`menus.tool.addAction`）与 `LabelingWidget.import_image_folder` 的实例级包装，
-换图复位视图的 `load_file` 实例级包装，
+换图保持缩放的 `load_file` 实例级包装，
 以及崩溃日志的第五处——`anylabeling/app.py` **模块顶层**挂载（1 行 import + 1 行调用，
 发生在 `LabelingWidget` 之前，是整个进程里最早安装的自研功能）。
 逐条清单见 `docs/custom/contract.json` 的 `features.<id>.mounts`。
@@ -48,7 +48,7 @@
 -> `anylabeling/views/labeling/label_file.py` 的 `LabelFile` 读 json
 -> 形状进 `label_list` / `canvas.shapes` -> 用户编辑 -> `save_labels` 写回 json。
 自研的 `ensure_label_file` 就挂在这个链条的两端：包装 `load_file`，缺文件时复用 `save_labels` 落盘。
-同一链条上还挂着 `reset_view_on_switch`（包装 `load_file`，换图复位视图）。
+同一链条上还挂着 `keep_zoom_on_switch`（包装 `load_file`，换图保持缩放、滚动条归零）。
 
 **② 自动标注**：`AutoLabelingWidget` 面板 -> `ModelManager.load_model`
 -> `Model.predict_shapes`（本地）或 `RemoteServer`（远端）-> 结果作为 marks 回到 `canvas`。
@@ -120,7 +120,7 @@ FEATURES.md 的「代码与体量」）；该目录同样有并发会话在途�
 |---|---|
 | 新增自研功能 | `anylabeling/custom/` + `docs/custom/contract.json` 的 features 一节（步骤见 `.dsh/skills/xal-add-custom-feature/SKILL.md`） |
 | 画布交互与滚轮缩放 | `anylabeling/views/labeling/widgets/canvas.py`；普通滚轮缩放由 `anylabeling/custom/edit_extras/` 以事件过滤器接管 |
-| 切换图片时画布缩放/滚动回到默认 | `anylabeling/custom/reset_view_on_switch/`（实例级包装 `load_file`，换图复位成首图初始态、同文件重载不复位、有意压过 `keep_prev_scale`；软挂载见 contract.json） |
+| 切换图片时保持缩放、滚动条归零 | `anylabeling/custom/keep_zoom_on_switch/`（实例级包装 `load_file`，切图保持上一张的缩放百分比、滚动条复位到 0、同文件重载不改视图、有意压过 `keep_prev_scale`；软挂载见 contract.json） |
 | 数据集按主分类批量重命名 | `anylabeling/custom/rename_tool/`（Tool 菜单「重命名」，先打包备份 zip、再永久删除无图 json、最后在源目录内直接改名，json imagePath 同步更新；删除可从备份 zip 恢复；可选后缀生成 `<分类>_<序号>_<后缀>_<YYYYMMDDHHMM>sf`（点击按钮那一分钟），已带后缀的文件只改前置分类标记，可勾选「强制后缀修改」重写已有后缀（留空则去后缀）；备份与回滚口径见 FEATURES.md） |
 | 导出的 YOLO 标注还原成 labelme json | `anylabeling/custom/yolo_to_labelme/`（Tool 菜单「YOLO 转 LabelMe」：选数据集目录 + class.txt，扫描后按同名 txt 生成图片旁 json；已有 json 默认跳过；布局 / 格式口径见 FEATURES.md） |
 | 增强参数（单图） | `anylabeling/custom/model_validation/app_config.py`（`AugmentParams` / `plan_aug_counts` / `selectable_fields` / `draw_selection`）、`anylabeling/custom/model_validation/augment.py`（`build_transforms` / `augment_sample_with_reason`）、`anylabeling/custom/model_validation/ui/config_page.py`（增强参数网格 9 项：对比度 / 亮度 / 旋转 / 平移 / 缩放 / 两个翻转 / 种子；选中概率 p 与比例 r 同处数量行） |

@@ -142,24 +142,24 @@
         "anylabeling/views/labeling/utils/qt.py:@module": ["new_action", "new_icon"]
       }
     },
-    "reset_view_on_switch": {
-      "summary": "换到另一张图片时把画布缩放/滚动复位成首图初始态；有意压过 keep_prev_scale。",
-      "code": ["anylabeling/custom/reset_view_on_switch/"],
-      "tests": ["tests/custom/reset_view_on_switch/"],
+    "keep_zoom_on_switch": {
+      "summary": "换到另一张图片时保持上一张的缩放百分比（不再适应窗口），滚动条复位到 0，缩放模式转为手动；同文件重载与加载失败不改视图；有意压过 keep_prev_scale。",
+      "code": ["anylabeling/custom/keep_zoom_on_switch/"],
+      "tests": ["tests/custom/keep_zoom_on_switch/"],
       "enter": [
-        {"module": "anylabeling.custom.reset_view_on_switch", "symbol": "install_reset_view_on_switch"},
-        {"module": "anylabeling.custom.reset_view_on_switch", "symbol": "reset_view_on_switch"}
+        {"module": "anylabeling.custom.keep_zoom_on_switch", "symbol": "install_keep_zoom_on_switch"},
+        {"module": "anylabeling.custom.keep_zoom_on_switch", "symbol": "keep_zoom_on_switch"}
       ],
-      "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/reset_view_on_switch -v",
+      "test_cmd": "python -m pytest -p no:cacheprovider tests/custom/keep_zoom_on_switch -v",
       "mounts": [
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 44, "anchor": "from anylabeling.custom import reset_view_on_switch", "matcher": "line", "form": "import", "owner": "<module>"},
-        {"file": "anylabeling/views/labeling/label_widget.py", "line": 3062, "anchor": "reset_view_on_switch.install_reset_view_on_switch(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 44, "anchor": "from anylabeling.custom import keep_zoom_on_switch", "matcher": "line", "form": "import", "owner": "<module>"},
+        {"file": "anylabeling/views/labeling/label_widget.py", "line": 3062, "anchor": "keep_zoom_on_switch.install_keep_zoom_on_switch(self)", "matcher": "startswith", "form": "call", "owner": "LabelingWidget.__init__"}
       ],
       "soft_mounts": [
-        {"target": "LabelingWidget.load_file", "wrapped_by": "install_reset_view_on_switch", "install_site": "anylabeling/custom/reset_view_on_switch/view.py:37"}
+        {"target": "LabelingWidget.load_file", "wrapped_by": "install_keep_zoom_on_switch", "install_site": "anylabeling/custom/keep_zoom_on_switch/view.py:66"}
       ],
       "upstream": {
-        "anylabeling/views/labeling/label_widget.py:LabelingWidget": ["load_file", "filename", "zoom_values", "scroll_values", "zoom_mode", "adjust_scale", "set_scroll", "scroll_bars", "actions", "_config", "settings", "FIT_WINDOW"]
+        "anylabeling/views/labeling/label_widget.py:LabelingWidget": ["load_file", "filename", "zoom_values", "scroll_values", "zoom_mode", "set_zoom", "set_scroll", "scroll_bars", "actions", "settings", "recent_files", "canvas", "MANUAL_ZOOM"]
       }
     },
     "label_filter": {

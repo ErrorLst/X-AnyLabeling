@@ -41,7 +41,7 @@ from anylabeling.custom.ensure_label_file import install_ensure_label_file
 from anylabeling.custom.smudge_tool import install_smudge_tool
 from anylabeling.custom.rename_tool import install_rename_tool
 from anylabeling.custom.label_filter import install_label_filter
-from anylabeling.custom import reset_view_on_switch
+from anylabeling.custom import keep_zoom_on_switch
 from anylabeling.custom.preview_tool import install_preview_tool
 from anylabeling.custom.crop_tool import install_crop_tool
 from anylabeling.custom.filter_tool import install_filter_tool
@@ -3059,7 +3059,7 @@ class LabelingWidget(LabelDialog):
         install_smudge_tool(self)  # 涂抹工具
         install_rename_tool(self)  # 重命名工具
         install_label_filter(self)  # 标签过滤
-        reset_view_on_switch.install_reset_view_on_switch(self)  # 换图复位缩放/视图
+        keep_zoom_on_switch.install_keep_zoom_on_switch(self)  # 换图保持缩放
         install_preview_tool(self)
         install_crop_tool(self)  # 裁图工具
         install_filter_tool(self)  # 滤镜工具

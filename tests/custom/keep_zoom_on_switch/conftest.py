@@ -1,4 +1,4 @@
-"""Shared fixtures for the reset view on switch tests.
+"""Shared fixtures for the keep zoom on switch tests.
 
 Every scratch directory lives in the system temporary folder: the test
 suite never creates anything inside the repository, and it never deletes
@@ -38,7 +38,7 @@ from anylabeling import configs as anylabeling_configs
 # (upstream v4.2.0), so the tests must register the bundle as well.
 from anylabeling.resources import resources  # noqa: F401
 
-SCRATCH_PREFIX = "xal_rvs_test_"
+SCRATCH_PREFIX = "xal_kzs_test_"
 TRASH_DIRNAME = "dsh-trash"
 PROBE_NAME = "write_probe.tmp"
 CONFIG_NAME = "xanylabeling_config.yaml"
@@ -158,7 +158,7 @@ class FakeSettings:
 
 
 @pytest.fixture
-def rvs_scratch():
+def kzs_scratch():
     "System temp scratch directory holding the images of one test."
 
     path = _make_scratch()
@@ -191,13 +191,13 @@ def _qt_application(qapp):
 
 
 @pytest.fixture
-def rvs_images(rvs_scratch):
+def kzs_images(kzs_scratch):
     "Return paths of three real PNG images of different sizes."
 
     paths = []
     for index, size in enumerate(IMAGE_SIZES):
-        name = "rvs_image_%d.png" % index
-        paths.append(write_image(os.path.join(rvs_scratch, name), size))
+        name = "kzs_image_%d.png" % index
+        paths.append(write_image(os.path.join(kzs_scratch, name), size))
     return paths
 
 
